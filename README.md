@@ -1,3 +1,79 @@
 # Paint Visualizer
 
-Preview Behr paint colors on photos of your own rooms, entirely in the browser.
+A personal web app for previewing Behr paint colors on photos of your own rooms.
+It runs entirely in the browser: no accounts, no server, and nothing leaves your device.
+Built for iPad Safari first (touch and Apple Pencil) and desktop browsers.
+
+## Run it locally
+
+You need [Node.js](https://nodejs.org) 20 or newer.
+
+```sh
+npm install
+npm run dev          # open the printed http://localhost:5173 link
+```
+
+To try it on your iPad while developing, run `npm run dev -- --host` and open the
+`Network:` address it prints in Safari (iPad and computer on the same Wi-Fi).
+
+Other commands:
+
+```sh
+npm test             # unit tests (Vitest)
+npm run typecheck
+npm run build        # static site in dist/
+npm run preview      # serve the built site
+```
+
+## Deploy for free (GitHub Pages)
+
+1. In the repo on GitHub, go to **Settings → Pages** and set **Source** to **GitHub Actions**.
+2. Merge to `main`. The `Deploy to GitHub Pages` workflow tests, builds and publishes it to
+   `https://<your-username>.github.io/paint-visualizer/`.
+3. On the iPad, open that link in Safari, tap **Share → Add to Home Screen**.
+
+GitHub Pages is free for public repos (private repos need GitHub Pro). The built site is
+static and uses relative paths and hash routing, so it also works on Netlify or Cloudflare
+Pages: build command `npm run build`, output folder `dist`.
+
+## Where things live
+
+```
+src/
+  app/        screens (home, room), router, white-balance panel
+  projects/   IndexedDB storage via Dexie: rooms (projects) and photos
+  photo/      upload, HEIC conversion, EXIF orientation, downscaling
+  viewer/     zoom/pan canvas viewer and its transform math
+  color/      color math (sRGB, white balance; Lab/ΔE00 in milestone 2)
+  ml/         in-browser models (milestone 4+)
+  workers/    image processing off the main thread
+  ui/         theme, icons, shared components
+scripts/      Behr catalog builder (milestone 2)
+tests/        Vitest unit tests
+```
+
+### Photo handling
+- Each photo keeps the **original file** untouched, plus a **working copy** (upright JPEG,
+  2048 px on the long edge, or up to 4096 px for panoramas, i.e. width ≥ 2× height) and a thumbnail.
+- HEIC: decoded natively where the browser can (Safari); otherwise converted with `heic2any`,
+  which is only downloaded when needed.
+- EXIF orientation: modern browsers apply it while decoding. The app checks this once and
+  rotates manually if the browser doesn't.
+- Photos also have an optional `edited` copy (same size as the working copy). The planned
+  clutter-removal step will write it, and everything downstream uses it when present.
+
+### White balance
+Tap something white or neutral gray, use **Auto-correct** (gray-world), or **Skip**. The
+correction is three per-channel gains applied in linear light, normalised so brightness doesn't
+change. It's stored per photo and can be toggled on and off or redone later.
+
+## Roadmap
+
+1. ✅ Scaffold, photo input, viewer, storage, white balance
+2. Behr catalog and color tools
+3. Manual masks and realistic recoloring
+4. AI selection (SegFormer auto-suggest, SlimSAM tap-to-select)
+5. Clutter removal: tap or brush over clutter and an in-browser inpainting model fills in what's behind it
+6. Harmony suggestions, including a **Surprise me** button that picks a fresh palette that suits the furnishings on every tap
+7. Schemes, compare view, shopping list, paint estimate, exports
+8. Polish: PWA, iPad performance, accessibility, deploy
