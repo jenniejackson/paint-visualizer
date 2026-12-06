@@ -12,6 +12,7 @@ import { REGION_LABELS, REGION_TINTS, type RegionKind } from '../ml/regions'
 import { drawMaskOverlay } from '../ui/maskOverlay'
 import { useObjectUrl } from '../ui/useObjectUrl'
 import type { LabMessage, LabRegion, LabRun } from './protocol'
+import { GeminiTest } from './GeminiTest'
 
 interface Shown { regions: LabRegion[]; trim: string; pieceMap?: Int32Array }
 interface Step { stage: string; ms: number; detail?: string }
@@ -114,7 +115,7 @@ export function Lab() {
         <h1>Detection test</h1>
         <p className="muted">
           Runs the app’s detection and this page’s copy of it (for trying changes) on one of your photos, side by
-          side, with the time each step takes. Everything runs on this device. The first run downloads about 260 MB
+          side, with the time each step takes. Comparing runs on this device. The first run downloads about 260 MB
           with WebGPU (about 165 MB without), once; after that it’s kept in the browser. Your rooms aren’t changed.
         </p>
       </header>
@@ -166,6 +167,7 @@ export function Lab() {
           <p className="muted">Downloads only happen the first time; later runs only take the time to work.</p>
         </section>
       )}
+      <GeminiTest photo={photo} appRegions={now?.regions ?? null} />
     </main>
   )
 }
