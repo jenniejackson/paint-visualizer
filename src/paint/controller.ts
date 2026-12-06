@@ -15,7 +15,7 @@
  * subscribes via `subscribe` for button states.
  */
 import {
-  clipRect, createMask, emptyRect, fillSoftPolygon, isEmptyRect, isMaskEmpty, maskBounds, MaskHistory, readRect,
+  clipRect, createMask, emptyRect, fillSoftPolygon, snapCorner, type Snap, isEmptyRect, isMaskEmpty, maskBounds, MaskHistory, readRect,
   stampDisc, stampSegment, unionRect, writeRect, type BrushMode, type Mask, type Pt, type Rect, type StrokePoint,
 } from '../mask'
 import type { Sheen } from '../color/recolor'
@@ -162,6 +162,15 @@ export class PaintController {
       this.areaCache.set(id, v)
     }
     return v
+  }
+
+  /**
+   * Where a Shape corner at `p` should snap: onto the edge or corner of any
+   * surface's area here, the photo's edge, or one of `points`. Null = leave it.
+   */
+  snap(p: Pt, radius: number, points: Pt[] = []): Snap | null {
+    const masks = [...this.masks.entries()].filter(([id]) => this.hasArea(id)).map(([, m]) => m)
+    return snapCorner(p, radius, masks, points, { width: this.width, height: this.height })
   }
 
   /** Whether any surface has an area marked in this photo (painted or not). */

@@ -145,6 +145,12 @@ type PanelKind = 'colors' | 'paint' | 'cleanup' | 'ideas' | 'schemes' | null
 let workspaceUi: { panel: PanelKind; tab: ColorTab; hex: string; tool: Tool; brush: number; shapeMode: ShapeMode; cleanupTool: CleanupTool } = {
   panel: null, tab: 'browse', hex: '', tool: 'select', brush: 40, shapeMode: 'add', cleanupTool: 'select',
 }
+/** A Shape corner; `snapped` when it was snapped onto an edge, corner or another dot. */
+type ShapePt = Pt & { snapped?: boolean }
+/** How close (screen px) a Shape corner must be to an edge to snap onto it. */
+const SNAP_PX = 16
+/** Snapping on or off, kept while switching photos (for this visit). */
+const snapSetting = { on: true }
 /** Tint for the tap-to-select preview. */
 const SELECT_TINT: [number, number, number] = [47, 111, 159]
 /** Simulated lighting chosen per room, kept while switching photos (for this visit). */
@@ -223,7 +229,9 @@ function PhotoWorkspace({ photo, onDeleted, railOpen, onRail, panelFolded, onPan
   const [tool, setTool] = useState<Tool>(workspaceUi.tool)
   const [brush, setBrush] = useState(workspaceUi.brush)
   const [shapeMode, setShapeMode] = useState<ShapeMode>(workspaceUi.shapeMode)
-  const [shape, setShape] = useState<Pt[]>([])
+  const [shape, setShape] = useState<ShapePt[]>([])
+  const [snapOn, setSnapOn] = useState(snapSetting.on)
+  useEffect(() => { snapSetting.on = snapOn }, [snapOn])
   const [compare, setCompare] = useState(false)
   const [split, setSplit] = useState(0.5)
   const [holdBefore, setHoldBefore] = useState(false)
@@ -360,9 +368,16 @@ function PhotoWorkspace({ photo, onDeleted, railOpen, onRail, panelFolded, onPan
 
   const shaping = editing && tool === 'shape'
   const [dragCorner, setDragCorner] = useState(-1)
+  /** A corner at image point `p`, snapped to nearby edges of other areas (or other corners) when snapping is on. */
+  const placeCorner = useCallback((p: Pt, scale: number, others: Pt[]): ShapePt => {
+    const w = image?.base.width ?? 0, h = image?.base.height ?? 0
+    const clamped = { x: Math.min(w, Math.max(0, p.x)), y: Math.min(h, Math.max(0, p.y)) }
+    if (!snapOn || !paint) return clamped
+    const hit = paint.snap(clamped, SNAP_PX / scale, others)
+    return hit ? { ...hit.pt, snapped: true } : clamped
+  }, [image, snapOn, paint])
   const shapeHandles = useMemo<HandleDrag | undefined>(() => {
     if (!shaping || !image || !shape.length) return undefined
-    const { width, height } = image.base
     return {
       hit: (p, scale) => {
         // Nearest corner within a finger's reach.
@@ -373,14 +388,14 @@ function PhotoWorkspace({ photo, onDeleted, railOpen, onRail, panelFolded, onPan
         })
         return best
       },
-      move: (i, p) => {
+      move: (i, p, scale) => {
         setDragCorner(i)
-        const x = Math.min(width, Math.max(0, p.x)), y = Math.min(height, Math.max(0, p.y))
-        setShape((s) => s.map((c, j) => (j === i ? { x, y } : c)))
+        const q = placeCorner(p, scale, shape.filter((_, j) => j !== i))
+        setShape((s) => s.map((c, j) => (j === i ? q : c)))
       },
       end: () => setDragCorner(-1),
     }
-  }, [shaping, image, shape])
+  }, [shaping, image, shape, placeCorner])
   const sampling = wbOpen || picking
   const addSelectPoint = select.addPoint
   const onTap = useCallback(
@@ -392,8 +407,10 @@ function PhotoWorkspace({ photo, onDeleted, railOpen, onRail, panelFolded, onPan
       if (shaping) {
         const first = shape[0]
         if (first && shape.length >= 3 && Math.hypot(first.x - p.x, first.y - p.y) * scale < 24) return finishShape(shape)
-        const x = Math.min(image.base.width, Math.max(0, p.x)), y = Math.min(image.base.height, Math.max(0, p.y))
-        setShape((s) => [...s, { x, y }])
+        const q = placeCorner(p, scale, shape)
+        // Snapped onto the first corner: that closes the shape too.
+        if (first && shape.length >= 3 && q.x === first.x && q.y === first.y) return finishShape(shape)
+        setShape((s) => [...s, q])
         return
       }
       if (p.x < 0 || p.y < 0 || p.x >= image.base.width || p.y >= image.base.height) {
@@ -408,7 +425,7 @@ function PhotoWorkspace({ photo, onDeleted, railOpen, onRail, panelFolded, onPan
       setWbMessage(null)
       void repo.setWhiteBalance(photo.id, { mode: 'sample', gains: res.gains, enabled: true, samplePoint: { x: p.x, y: p.y } })
     },
-    [image, photo.id, picking, pickColor, shaping, shape, finishShape, selectingTool, cleanSelecting, ideasSelecting, ideasRepicking, ideasRepickAt, addSelectPoint, selectInclude],
+    [image, photo.id, picking, pickColor, shaping, shape, finishShape, selectingTool, cleanSelecting, ideasSelecting, ideasRepicking, ideasRepickAt, addSelectPoint, selectInclude, placeCorner],
   )
 
   // Brush and eraser.
@@ -521,7 +538,7 @@ function PhotoWorkspace({ photo, onDeleted, railOpen, onRail, panelFolded, onPan
         }
         pts.forEach((p, i) => {
           const r = i === dragCorner ? 9 : i === 0 && pts.length >= 3 ? 10 : 5
-          ctx.fillStyle = i === 0 && pts.length >= 3 ? 'rgba(255,255,255,0.35)' : '#fff'
+          ctx.fillStyle = i === 0 && pts.length >= 3 ? 'rgba(255,255,255,0.35)' : shape[i]?.snapped ? '#3fb6a8' : '#fff'
           ctx.strokeStyle = 'rgba(0,0,0,0.6)'
           ctx.lineWidth = 1.5
           ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
@@ -799,6 +816,8 @@ function PhotoWorkspace({ photo, onDeleted, railOpen, onRail, panelFolded, onPan
               shapePoints={shape.length}
               onFinishShape={() => finishShape(shape)}
               onCancelShape={() => setShape([])}
+              snap={snapOn}
+              onSnap={setSnapOn}
               canUndo={paint.canUndo}
               canRedo={paint.canRedo}
               onUndo={() => paint.undo()}
