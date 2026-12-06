@@ -755,8 +755,21 @@ export function detectTrim(labels: Uint8Array, rgba: ArrayLike<number>, w: numbe
     const d = dE(L, A, B, i, trimLab)
     if (d < 16 && d < dE(L, A, B, i, wallRef)) mask[i] = 1
   }
-  // Remove specks: trim comes in runs (a baseboard, a casing leg).
+  // Remove specks and blobs: trim comes in thin runs (a baseboard, a casing leg), never patches.
   const minPiece = Math.max(12, n * 0.0003)
+  // Blobs: anything more than `maxThick` across (measured as twice the distance to the nearest
+  // non-trim pixel) is a patch of something pale, not trim. Removed along with its rim.
+  const maxThick = Math.max(6, h * 0.06)
+  const empty = new Uint8Array(n)
+  for (let i = 0; i < n; i++) empty[i] = mask[i] > 0 ? 0 : 1
+  const inset = distanceFrom(empty, w, h)
+  const core = new Uint8Array(n)
+  let anyCore = false
+  for (let i = 0; i < n; i++) if (inset[i] > maxThick / 2) { core[i] = 1; anyCore = true }
+  if (anyCore) {
+    const fromCore = distanceFrom(core, w, h)
+    for (let i = 0; i < n; i++) if (fromCore[i] <= maxThick / 2 + 1) mask[i] = 0
+  }
   let kept = 0
   components(w, h, (i) => mask[i] > 0, (pix, cnt) => {
     if (cnt < minPiece) for (let k = 0; k < cnt; k++) mask[pix[k]] = 0
