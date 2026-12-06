@@ -7,7 +7,7 @@
  * thread when workers aren't available.
  */
 import { featherMask, maskBounds, type Mask, type Rect } from '../mask'
-import { recolorInto, regionStats, type RegionStats, type Sheen } from '../color/recolor'
+import { NEUTRAL_SCENE, recolorInto, regionStats, sceneLight, type RegionStats, type SceneLight, type Sheen } from '../color/recolor'
 import { hexToLab } from '../color/lab'
 import { applyGains, type Gains } from '../color/whiteBalance'
 
@@ -32,11 +32,14 @@ export class PaintRenderer {
   private width = 0
   private height = 0
   private masks = new Map<string, MaskEntry>()
+  /** How bright a white surface is in this photo, and the light's colour (lazy). */
+  private scene: SceneLight | null = null
 
   setBase(pixels: Uint8ClampedArray, width: number, height: number): void {
     this.base = pixels
     this.width = width
     this.height = height
+    this.scene = null
     // Shading statistics depend on the pixels: recompute lazily.
     for (const e of this.masks.values()) e.stats = undefined
   }
@@ -55,7 +58,13 @@ export class PaintRenderer {
 
   clear(): void {
     this.base = null
+    this.scene = null
     this.masks.clear()
+  }
+
+  private light(): SceneLight {
+    if (!this.base) return NEUTRAL_SCENE
+    return (this.scene ??= sceneLight(this.base))
   }
 
   private entry(id: string): MaskEntry | undefined {
@@ -83,7 +92,7 @@ export class PaintRenderer {
         x0: Math.max(0, e.bounds.x0 - pad), y0: Math.max(0, e.bounds.y0 - pad),
         x1: Math.min(this.width, e.bounds.x1 + pad), y1: Math.min(this.height, e.bounds.y1 + pad),
       }
-      recolorInto(this.base, out, this.width, e.feathered.data, { target: hexToLab(l.hex), sheen: l.sheen, stats: e.stats }, rect, transparent)
+      recolorInto(this.base, out, this.width, e.feathered.data, { target: hexToLab(l.hex), sheen: l.sheen, stats: e.stats, scene: this.light() }, rect, transparent)
     }
     // Simulated lighting applies to the finished picture (paint and room alike).
     if (light) applyGains(out, light, out)
@@ -99,7 +108,7 @@ export class PaintRenderer {
     const e = this.entry(spec.id)
     const stats = e?.stats ?? regionStats(this.base, null)
     const out = this.base.slice()
-    recolorInto(this.base, out, this.width, null, { target: hexToLab(spec.hex), sheen: spec.sheen, stats })
+    recolorInto(this.base, out, this.width, null, { target: hexToLab(spec.hex), sheen: spec.sheen, stats, scene: this.light() })
     if (light) applyGains(out, light, out)
     return out
   }
