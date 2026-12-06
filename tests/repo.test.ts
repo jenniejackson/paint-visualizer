@@ -157,3 +157,54 @@ describe('surfaces and masks', () => {
     expect(await db.surfaces.count()).toBe(0)
   })
 })
+
+describe('saved schemes and room size', () => {
+  it('saves, applies, duplicates, renames, updates and deletes schemes', async () => {
+    const { schemeMatches } = await import('../src/projects/repo')
+    const p = await repo.createProject('Den')
+    const [walls, trim] = await repo.ensureSurfaces(p.id)
+    await repo.updateSurface(walls.id, { colorCode: 'PPU18-06' })
+    await repo.updateSurface(trim.id, { colorCode: 'PR-W15' })
+    const a = await repo.saveScheme(p.id, '  ')
+    expect(a.name).toBe('Scheme 1')
+    expect(a.entries.find((e) => e.surfaceId === walls.id)).toMatchObject({ name: 'Walls', colorCode: 'PPU18-06', sheen: 'eggshell' })
+
+    // Change the room, then put the scheme back.
+    await repo.updateSurface(walls.id, { colorCode: 'S350-1', sheen: 'satin' })
+    const extra = await repo.addSurface(p.id, 'Accent wall')
+    await repo.updateSurface(extra.id, { colorCode: 'M500-7' })
+    expect(schemeMatches(a, await repo.listSurfaces(p.id))).toBe(false)
+    await repo.applyScheme(a.id)
+    const after = await repo.listSurfaces(p.id)
+    expect(after.find((s) => s.id === walls.id)).toMatchObject({ colorCode: 'PPU18-06', sheen: 'eggshell' })
+    expect(after.find((s) => s.id === extra.id)!.colorCode).toBeUndefined()
+    expect(schemeMatches(a, after)).toBe(true)
+
+    const copy = (await repo.duplicateScheme(a.id))!
+    expect(copy.name).toBe('Scheme 1 copy')
+    await repo.renameScheme(copy.id, 'Warm')
+    await repo.updateSurface(walls.id, { colorCode: 'S350-1' })
+    await repo.updateSchemeFromRoom(copy.id)
+    await repo.setSchemeSheen(copy.id, trim.id, 'high-gloss')
+    const list = await repo.listSchemes(p.id)
+    expect(list.map((s) => s.name)).toEqual(['Scheme 1', 'Warm'])
+    expect(list[1].entries.find((e) => e.surfaceId === walls.id)!.colorCode).toBe('S350-1')
+    expect(list[1].entries.find((e) => e.surfaceId === trim.id)!.sheen).toBe('high-gloss')
+    expect(list[0].entries.find((e) => e.surfaceId === walls.id)!.colorCode).toBe('PPU18-06')
+
+    await repo.deleteScheme(a.id)
+    expect((await repo.listSchemes(p.id)).map((s) => s.id)).toEqual([copy.id])
+  })
+
+  it('keeps room measurements and removes them with the room', async () => {
+    const p = await repo.createProject('Den')
+    expect(await repo.getRoomSize(p.id)).toMatchObject({ length: 12, measured: false })
+    await repo.saveRoomSize(p.id, { length: 15, width: 11 })
+    await repo.saveRoomSize(p.id, { height: 9 })
+    expect(await repo.getRoomSize(p.id)).toMatchObject({ length: 15, width: 11, height: 9, measured: true, coats: 2 })
+    await repo.saveScheme(p.id, 'A')
+    await repo.deleteProject(p.id)
+    expect(await db.roomSizes.count()).toBe(0)
+    expect(await db.schemes.count()).toBe(0)
+  })
+})

@@ -51,6 +51,7 @@ src/
   catalog/    Behr color list: loading, search, filters, nearest-color matching
   colors/     the color picker panel (browse, match, saved)
   ml/         in-browser models (Transformers.js in a worker): surface detection, trim, tap-to-select
+  schemes/    saved schemes, compare view, final room view, shopping list and paint estimate, saving images
   harmony/    color ideas: fixed-element colors, rule-based Behr palettes, Surprise me, works-with-your-room check
   cleanup/    clutter removal: inpainting model in a worker, crop/blend math, Clean up panel and dock
   workers/    image processing off the main thread
@@ -199,6 +200,38 @@ the color (a*, b* in CIELAB) is replaced with the paint's. That's what keeps sha
 texture, and makes painting over a dark wall believable. Highlights roll off instead of clipping, and
 mask edges are softened slightly. Details: `src/color/recolor.ts`.
 
+### Schemes, compare, final room view and shopping list
+Tap **Schemes** in a room.
+
+- **Save as a scheme** keeps the colors and sheens on the photo now (named after the wall color; rename it any time).
+  Each saved scheme can be put back on the photo (**Show on photo**), renamed, duplicated, replaced with the colors on
+  the photo, or deleted. The card for the scheme on the photo is outlined. A scheme covers every surface; surfaces added
+  after it was saved are left unpainted when it's put back.
+- Liked a **Surprise me** palette (or any palette in Ideas)? Tap **Save** next to Surprise me, or **Save as a scheme** on
+  the palette, and it's kept in Schemes, named after its wall color and kind.
+- **Compare schemes**: two to four schemes on one photo of the room, side by side (stacked or in a 2 × 2 grid on an
+  iPad in portrait). Pinch, scroll or double-tap to zoom; every picture follows. Pick another photo of the room at the
+  top. **Save image** saves the comparison with each scheme's colors listed.
+- **Final room view**: every photo with painted areas, full screen on a dark background, in the scheme you pick.
+  Swipe (or the arrows, or ← →) between photos; the colors are listed underneath. **Save image** saves the photo
+  with its colors (on the iPad the share sheet opens: **Save Image** puts it in Photos).
+- **Shopping list**: enter the room's length, width and ceiling height and the number of doors and windows (sizes,
+  coats, coverage, trim width, crown molding and both-sides doors are under "Door and window sizes"). For each
+  painted surface it shows the Behr color, code, hex, LRV, sheen (with the usual recommendation for that surface and
+  room type) and the amount; **What to buy** adds up surfaces that share a color and sheen. "How this was worked
+  out" shows the math. Custom surfaces (e.g. Accent wall) take an area you type, and can be taken off the walls.
+  **Samples** lists every color in your schemes (and, if you like, your favorites) to buy as samples.
+  **Copy** puts the list on the clipboard as text; **Print or PDF** prints just the list.
+
+The math (`src/schemes/estimate.ts`, tested in `tests/estimate.test.ts`): walls = 2 × (length + width) × height,
+minus doors and windows (standard 3 × 6 ft 8 in and 3 × 4 ft unless changed); ceiling = length × width; doors =
+width × height each; trim = feet of baseboard, door and window casings (and crown) × the trim width. Gallons = area ×
+coats ÷ coverage (default 2 coats, 350 sq ft per gallon). Up to half a gallon is bought as quarts; above that, whole
+gallons plus a quart if the extra is a quarter gallon or less; 4 gallons or more become 5-gallon buckets.
+
+These views paint photos off screen (`src/schemes/roomRender.ts`) in their own slot in the image worker, at up to
+1600 to 1800 px, so the photo you're editing isn't disturbed and memory stays low on the iPad.
+
 ### Clean up (clutter removal)
 Tap **Clean up** above the photo to erase clutter like clothes on the floor or things on a counter:
 
@@ -247,7 +280,8 @@ saved repeatedly without hitting Safari's IndexedDB Blob bug. The mask and brush
 6. ✅ Clutter removal: tap or brush over clutter and an in-browser inpainting model fills in what's behind it
 7. Harmony suggestions, including a **Surprise me** button that picks a fresh palette that suits the furnishings on every tap
 8. Schemes, compare view, shopping list, paint estimate, exports, and a **Final room view**:
-   - a swipeable full-screen showcase of every painted photo of the room, with the colors listed and save as image
+   - ✅ saved schemes, compare view, shopping list with paint estimate and samples, save as image
+   - ✅ a swipeable full-screen showcase of every painted photo of the room, with the colors listed and save as image
    - automatic perspective straightening (upright verticals, level horizon, found from the room's straight edges),
      fine-tuned with sliders or by dragging guide lines onto a door frame
    - brightness and white-balance matching so all the photos look like one set

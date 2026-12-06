@@ -9,7 +9,7 @@ import type { Point } from '../viewer/transform'
 import { gainsFromSample, grayWorldGains } from '../color/whiteBalance'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { PhotoTip } from '../ui/PhotoTip'
-import { IconBack, IconBroom, IconDice, IconDrop, IconFit, IconMinus, IconPalette, IconPlus, IconRoller, IconRotate, IconSwatches, IconTrash } from '../ui/icons'
+import { IconBack, IconBookmark, IconBroom, IconDice, IconDrop, IconFit, IconMinus, IconPalette, IconPlus, IconRoller, IconRotate, IconSwatches, IconTrash } from '../ui/icons'
 import { ColorPanel, type ColorTab } from '../colors/ColorPanel'
 import { sampleAverage } from '../color/sample'
 import { rgbToHex } from '../color/lab'
@@ -40,7 +40,15 @@ import { CleanupDock, type CleanupTool } from '../cleanup/CleanupDock'
 import { useCleanup } from '../cleanup/useCleanup'
 import { releaseCleanup } from '../cleanup/client'
 import { useHarmony } from '../harmony/useHarmony'
-import { HarmonyPanel } from '../harmony/HarmonyPanel'
+import { HarmonyPanel, kindOf } from '../harmony/HarmonyPanel'
+import type { Palette } from '../harmony/palettes'
+import { createPortal } from 'react-dom'
+import { SchemesPanel } from '../schemes/SchemesPanel'
+import { CompareView } from '../schemes/CompareView'
+import { FinalView } from '../schemes/FinalView'
+import { ShoppingList } from '../schemes/ShoppingList'
+import type { Scheme } from '../projects/db'
+import { schemeMatches } from '../projects/repo'
 
 export function ProjectScreen({ projectId, photoId }: { projectId: string; photoId?: string }) {
   const project = useLiveQuery(() => db.projects.get(projectId), [projectId], null)
@@ -121,7 +129,7 @@ function PhotoThumb({ photo, active, onSelect }: { photo: Photo; active: boolean
   )
 }
 
-type PanelKind = 'colors' | 'paint' | 'detect' | 'cleanup' | 'ideas' | null
+type PanelKind = 'colors' | 'paint' | 'detect' | 'cleanup' | 'ideas' | 'schemes' | null
 
 /** Panel and tool state that carries over when switching photos in a room. */
 let workspaceUi: { panel: PanelKind; tab: ColorTab; hex: string; tool: Tool; brush: number; shapeMode: ShapeMode; cleanupTool: CleanupTool } = {
@@ -171,6 +179,20 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
   const { catalog } = useCatalog()
   const surfaces = useLiveQuery(() => repo.listSurfaces(photo.projectId), [photo.projectId], [] as Surface[])
   const paint = usePaintController(photo.id, image)
+  // ----- saved schemes, compare, final room view, shopping list -----
+  const schemes = useLiveQuery(() => repo.listSchemes(photo.projectId), [photo.projectId], [] as Scheme[])
+  const roomPhotos = useLiveQuery(() => repo.listPhotos(photo.projectId), [photo.projectId], [] as Photo[])
+  const roomName = useLiveQuery(async () => (await db.projects.get(photo.projectId))?.name ?? 'Room', [photo.projectId], 'Room')
+  const [overlay, setOverlay] = useState<'compare' | 'final' | 'shopping' | null>(null)
+  const roomSaved = schemes.some((s) => schemeMatches(s, surfaces))
+  /** Save a palette that's on the room (e.g. a Surprise me one) as a scheme named after it. */
+  const savePalette = (p: Palette) => {
+    const base = `${p.walls.name} (${kindOf(p).toLowerCase()})`
+    const taken = new Set(schemes.map((s) => s.name))
+    let name = base
+    for (let i = 2; taken.has(name); i++) name = `${base} ${i}`
+    void repo.saveScheme(photo.projectId, name)
+  }
   const [activeId, setActiveId] = useState<string | null>(null)
   const [assigning, setAssigning] = useState<Surface | null>(null)
   // While choosing a colour, the colour being looked at is shown on the surface.
@@ -595,7 +617,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
   const hasPaint = !!paint?.hasPaint
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || document.querySelector('dialog[open]')) return
+      if (isTyping(e.target) || document.querySelector('dialog[open], .overlay-screen')) return
       const mod = e.metaKey || e.ctrlKey
       const k = e.key.toLowerCase()
       // Undo for removals is in the Clean up panel; don't undo painting unseen.
@@ -696,6 +718,10 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           <button type="button" className={panel === 'ideas' ? 'btn btn-primary' : 'btn'} aria-pressed={panel === 'ideas'}
             onClick={() => openPanel(panel === 'ideas' ? null : 'ideas')}>
             <IconPalette /> Ideas
+          </button>
+          <button type="button" className={panel === 'schemes' ? 'btn btn-primary' : 'btn'} aria-pressed={panel === 'schemes'}
+            onClick={() => openPanel(panel === 'schemes' ? null : 'schemes')}>
+            <IconBookmark /> Schemes
           </button>
           <button type="button" className={panel === 'colors' && !assigning ? 'btn btn-primary' : 'btn'} aria-pressed={panel === 'colors' && !assigning}
             onClick={() => openPanel(panel === 'colors' && !assigning ? null : 'colors')}>
@@ -818,6 +844,12 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
                 title="Try a new palette chosen to suit your room">
                 <IconDice width={18} height={18} /> Surprise me
               </button>
+              {harmony.surprise && harmony.appliedId === harmony.surprise.id && (
+                <button type="button" className="stage-btn" disabled={roomSaved} onClick={() => harmony.surprise && savePalette(harmony.surprise)}
+                  title="Keep this palette in Schemes">
+                  <IconBookmark width={18} height={18} /> {roomSaved ? 'Saved' : 'Save'}
+                </button>
+              )}
               <LightingControl index={lightIndex} onIndex={setLightIndex} />
               {hasPaint && <CompareButtons compare={compare} onCompare={setCompare} onHold={setHoldBefore} />}
             </div>
@@ -884,6 +916,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           canUndo={harmony.canUndo}
           onUndo={harmony.undo}
           onApply={harmony.apply}
+          save={{ saved: roomSaved, onSave: savePalette }}
           onSurprise={surpriseMe}
           surpriseStep={harmony.surpriseStep}
           onSurpriseStep={stepSurprise}
@@ -906,6 +939,23 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           onRepick={(id, index) => { setIdeasAdding(null); harmony.setRepicking({ id, index }) }}
           onCancelRepick={() => harmony.setRepicking(null)}
           detect={{ show: !detection.record, running: detection.running, onClick: detection.run }}
+          onClose={() => openPanel(null)}
+        />
+      )}
+      {panel === 'schemes' && (
+        <SchemesPanel
+          schemes={schemes}
+          surfaces={surfaces}
+          catalog={catalog}
+          onSave={(name) => void repo.saveScheme(photo.projectId, name)}
+          onApply={(id) => void repo.applyScheme(id)}
+          onUpdate={(id) => void repo.updateSchemeFromRoom(id)}
+          onRename={(id, name) => void repo.renameScheme(id, name)}
+          onDuplicate={(id) => void repo.duplicateScheme(id)}
+          onDelete={(id) => void repo.deleteScheme(id)}
+          onCompare={() => setOverlay('compare')}
+          onFinalView={() => setOverlay('final')}
+          onShoppingList={() => setOverlay('shopping')}
           onClose={() => openPanel(null)}
         />
       )}
@@ -961,6 +1011,20 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           onRemove={() => { setWbMessage(null); void repo.setWhiteBalance(photo.id, { mode: 'none' }) }}
           onDone={() => { if (!wb) void repo.setWhiteBalance(photo.id, { mode: 'none' }); setWbOpen(false) }}
         />
+      )}
+
+      {overlay && catalog && createPortal(
+        overlay === 'compare' ? (
+          <CompareView photos={roomPhotos.length ? roomPhotos : [photo]} startPhotoId={photo.id} surfaces={surfaces} schemes={schemes}
+            catalog={catalog} roomName={roomName} onClose={() => setOverlay(null)} />
+        ) : overlay === 'final' ? (
+          <FinalView photos={roomPhotos.length ? roomPhotos : [photo]} startPhotoId={photo.id} surfaces={surfaces} schemes={schemes}
+            catalog={catalog} roomName={roomName} onClose={() => setOverlay(null)} />
+        ) : (
+          <ShoppingList projectId={photo.projectId} surfaces={surfaces} schemes={schemes} catalog={catalog} roomName={roomName}
+            onClose={() => setOverlay(null)} />
+        ),
+        document.body,
       )}
 
       <ConfirmDialog
