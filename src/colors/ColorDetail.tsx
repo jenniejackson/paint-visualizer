@@ -79,6 +79,9 @@ export function ColorDetail({ catalog, color, favorite, onToggleFavorite, onSele
             <div><dt>LRV</dt><dd>{color.lrv}{color.lrvEst && <abbr title="Estimated from the color's hex value"> est.</abbr>}</dd></div>
             <div><dt>Hex</dt><dd>{color.hex.toUpperCase()}</dd></div>
             <div className="wide"><dt>Undertone</dt><dd><span className={`temp-dot ${color.undertone.temperature}`} aria-hidden="true" />{color.undertone.label}</dd></div>
+            {color.lean && (
+              <div className="wide"><dt>Among {color.family.toLowerCase()}s</dt><dd><span className={`temp-dot ${color.lean.lean === 'warmer' ? 'warm' : color.lean.lean === 'cooler' ? 'cool' : 'neutral'}`} aria-hidden="true" />{color.lean.label}</dd></div>
+            )}
             <div><dt>Family</dt><dd>{color.family}</dd></div>
             {color.collection && <div><dt>Collection</dt><dd>{color.collection}</dd></div>}
           </dl>

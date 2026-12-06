@@ -103,3 +103,24 @@ describe('undertone filter', () => {
     expect(grays('cool')).toBeGreaterThan(10)
   })
 })
+
+describe('warm / cool filter inside a hue family', () => {
+  it('finds warmer and cooler versions of every hue family', () => {
+    for (const family of ['Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple'] as const) {
+      const all = filterColors(catalog, { ...DEFAULT_FILTERS, family })
+      const warmer = filterColors(catalog, { ...DEFAULT_FILTERS, family, temperatures: ['warm'] })
+      const middle = filterColors(catalog, { ...DEFAULT_FILTERS, family, temperatures: ['neutral'] })
+      const cooler = filterColors(catalog, { ...DEFAULT_FILTERS, family, temperatures: ['cool'] })
+      expect(warmer.length, `${family} warmer`).toBeGreaterThan(all.length * 0.15)
+      expect(cooler.length, `${family} cooler`).toBeGreaterThan(all.length * 0.15)
+      expect(warmer.length + middle.length + cooler.length).toBe(all.length)
+      expect(warmer.every((c) => c.lean?.lean === 'warmer')).toBe(true)
+    }
+  })
+  it('keeps the colour’s own temperature for neutral families and with no family', () => {
+    const grays = filterColors(catalog, { ...DEFAULT_FILTERS, family: 'Gray', temperatures: ['warm'] })
+    expect(grays.every((c) => c.undertone.temperature === 'warm')).toBe(true)
+    const any = filterColors(catalog, { ...DEFAULT_FILTERS, temperatures: ['cool'] })
+    expect(any.every((c) => c.undertone.temperature === 'cool')).toBe(true)
+  })
+})
