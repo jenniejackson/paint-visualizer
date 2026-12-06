@@ -1,5 +1,5 @@
 /** Project and photo operations. All writes bump the project's `updatedAt` (autosave). */
-import { db as defaultDb, type Cleanup, type CleanupPatch, type Detection, type PaintDB, type Photo, type Project, type Surface, type SurfaceKind, type WhiteBalance } from './db'
+import { db as defaultDb, type Cleanup, type CleanupPatch, type Detection, type FixedElement, type PaintDB, type Photo, type Project, type Surface, type SurfaceKind, type WhiteBalance } from './db'
 import type { Sheen } from '../color/recolor'
 import { decodeMask, encodeLabels, encodeMask, isMaskEmpty, type Mask } from '../mask'
 import { DETECTION_VERSION } from '../ml/regions'
@@ -46,13 +46,14 @@ export function makeRepo(db: PaintDB) {
     },
 
     async deleteProject(id: string): Promise<void> {
-      await db.transaction('rw', [db.projects, db.photos, db.photoSettings, db.surfaces, db.masks, db.detections, db.cleanups], async () => {
+      await db.transaction('rw', [db.projects, db.photos, db.photoSettings, db.surfaces, db.masks, db.detections, db.cleanups, db.fixed], async () => {
         const photoIds = await db.photos.where('projectId').equals(id).primaryKeys()
         await db.photoSettings.bulkDelete(photoIds)
         await db.cleanups.bulkDelete(photoIds)
         await db.detections.bulkDelete(photoIds)
         await db.masks.where('photoId').anyOf(photoIds).delete()
         await db.surfaces.where('projectId').equals(id).delete()
+        await db.fixed.where('projectId').equals(id).delete()
         await db.photos.where('projectId').equals(id).delete()
         await db.projects.delete(id)
       })
@@ -167,6 +168,20 @@ export function makeRepo(db: PaintDB) {
     },
 
     /** Deletes the surface and its painted areas in every photo of the room. */
+    /** Set several surfaces' colours at once (applying a palette). */
+    async setSurfaceColors(updates: { id: string; colorCode?: string }[]): Promise<void> {
+      await db.transaction('rw', db.projects, db.surfaces, async () => {
+        let projectId: string | undefined
+        for (const u of updates) {
+          const s = await db.surfaces.get(u.id)
+          if (!s) continue
+          projectId = s.projectId
+          await db.surfaces.update(u.id, { colorCode: u.colorCode })
+        }
+        if (projectId) await touch(projectId)
+      })
+    },
+
     async deleteSurface(id: string): Promise<void> {
       await db.transaction('rw', db.projects, db.surfaces, db.masks, async () => {
         const s = await db.surfaces.get(id)
@@ -224,6 +239,30 @@ export function makeRepo(db: PaintDB) {
 
     async setDetectionStatus(photoId: string, status: Detection['status']): Promise<void> {
       await db.detections.update(photoId, { status })
+    },
+
+    /** The room's fixed elements (including ones the person removed, marked hidden), oldest first. */
+    async listFixed(projectId: string): Promise<FixedElement[]> {
+      const list = await db.fixed.where('projectId').equals(projectId).toArray()
+      return list.sort((a, b) => a.createdAt - b.createdAt)
+    },
+
+    async addFixed(f: Omit<FixedElement, 'id' | 'createdAt'>): Promise<FixedElement> {
+      const full: FixedElement = { ...f, id: newId(), createdAt: Date.now() }
+      await db.fixed.add(full)
+      return full
+    },
+
+    async updateFixed(id: string, patch: Partial<Pick<FixedElement, 'label' | 'colors' | 'hidden'>>): Promise<void> {
+      await db.fixed.update(id, patch)
+    },
+
+    /** Remove an element. Detected ones are only hidden, so detection doesn't add them back. */
+    async removeFixed(id: string): Promise<void> {
+      const f = await db.fixed.get(id)
+      if (!f) return
+      if (f.source === 'detected') await db.fixed.update(id, { hidden: true })
+      else await db.fixed.delete(id)
     },
 
     getCleanup(photoId: string): Promise<Cleanup | undefined> {
