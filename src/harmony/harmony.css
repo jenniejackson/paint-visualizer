@@ -1,0 +1,109 @@
+/*
+ * Colour ideas. Same calm neutrals as the rest of the app; the one distinctive
+ * thing is the little room drawing on each palette, which shows walls, trim,
+ * ceiling and door in place instead of as loose chips.
+ */
+.ideas-panel .panel-body { display: flex; flex-direction: column; gap: 18px; }
+.ideas-section { display: grid; gap: 10px; }
+.ideas-heading { font-size: 0.95rem; font-weight: 600; }
+.ideas-section .detect-btn { margin: 0; justify-content: flex-start; text-align: left; }
+
+/* Surprise me */
+.surprise { display: grid; gap: 8px; }
+.surprise-btn { width: 100%; min-height: 52px; font-size: 1.05rem; font-weight: 600; gap: 10px; }
+.surprise-btn svg { width: 24px; height: 24px; }
+.surprise-note { font-size: 0.85rem; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  .surprise-btn:active svg { transform: rotate(-20deg) scale(0.92); transition: transform 0.12s; }
+  .surprise .palette { animation: palette-in 0.28s ease-out; }
+  @keyframes palette-in { from { opacity: 0.2; } to { opacity: 1; } }
+}
+.surprise .palette { margin-top: 4px; }
+.surprise-stage-btn { font-weight: 600; }
+.surprise-hint { max-width: min(92%, 460px); text-align: center; }
+
+/* Fixed elements and their colours */
+.elements { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.element { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); padding: 6px 4px 10px 12px; display: grid; gap: 8px; }
+.element-line { display: flex; align-items: center; gap: 10px; }
+.element-thumb { width: 36px; height: 36px; border-radius: 8px; object-fit: cover; flex: none; }
+.element-text { flex: 1; display: grid; min-width: 0; }
+.element-name { font-weight: 600; }
+.element-meta { font-size: 0.8rem; color: var(--muted); }
+.element-line .icon-btn { color: var(--muted); }
+.element-swatches { display: flex; gap: 3px; height: 40px; margin-right: 8px; }
+.element-swatch {
+  flex: 1 1 0; min-width: 36px; border: 0; border-radius: 6px; cursor: pointer; padding: 0;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12); touch-action: manipulation;
+}
+.element-swatch[aria-pressed='true'] { box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12), 0 0 0 2px var(--surface-2), 0 0 0 4px var(--text); }
+.swatch-detail { display: grid; margin-right: 8px; }
+.swatch-desc { font-size: 0.9rem; }
+.swatch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin-left: -6px; }
+.swatch-actions .dock-note { padding-left: 6px; }
+
+.add-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.add-actions .btn { flex: 1 1 200px; justify-content: flex-start; }
+.add-box { display: grid; gap: 10px; padding: 12px; border-radius: var(--radius); background: var(--accent-soft); }
+.add-step { font-size: 0.925rem; }
+.add-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.add-box .suggest-actions { margin: 2px 0 0; }
+
+.label-picker { border: 0; margin: 0; padding: 0; min-width: 0; }
+.label-picker legend { font-size: 0.875rem; color: var(--muted); padding: 0; margin-bottom: 6px; }
+.label-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.label-chips button {
+  min-height: 38px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface-2); color: var(--text); font: inherit; font-size: 0.875rem; cursor: pointer; touch-action: manipulation;
+}
+.label-chips button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+
+/* Palettes */
+.palettes { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.palette {
+  display: grid; grid-template-columns: 112px 1fr; grid-template-areas: 'sketch head' 'roles roles' 'actions actions';
+  gap: 10px 12px; padding: 10px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2);
+}
+.palette.applied { box-shadow: 0 0 0 2px var(--accent); border-color: var(--accent); }
+.palette-sketch { grid-area: sketch; width: 112px; height: 84px; border-radius: 8px; display: block; }
+.palette-head { grid-area: head; display: grid; gap: 4px; align-content: start; min-width: 0; }
+.palette-title { font-size: 1rem; font-weight: 600; }
+.palette-why { font-size: 0.875rem; color: var(--muted); }
+.palette-roles { grid-area: roles; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
+.palette-role { display: grid; gap: 1px; font-size: 0.85rem; min-width: 0; }
+.palette-role dt { color: var(--muted); font-size: 0.8rem; }
+.palette-role dd { margin: 0; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.role-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.role-chip { flex: none; width: 16px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15); }
+.role-code { color: var(--muted); font-size: 0.8rem; white-space: nowrap; }
+.palette-actions { grid-area: actions; display: flex; align-items: center; gap: 8px; }
+.palette-actions .btn { min-height: 40px; }
+
+/* "Works with your room?" */
+.fit { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); font-size: 0.875rem; }
+.fit-mark {
+  flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  font-weight: 700; font-size: 0.8rem; color: #fff;
+}
+.fit-good .fit-mark { background: #3c7a55; }
+.fit-caution .fit-mark { background: #9a6a12; }
+.fit-clash .fit-mark { background: var(--danger); }
+.fit-text { display: grid; gap: 2px; }
+.fit-good { border-color: color-mix(in srgb, #3c7a55 45%, var(--border)); }
+.fit-caution { border-color: color-mix(in srgb, #9a6a12 50%, var(--border)); }
+.fit-clash { border-color: color-mix(in srgb, var(--danger) 55%, var(--border)); }
+@media (prefers-color-scheme: dark) {
+  .fit-good .fit-mark { background: #5fae80; color: #0f1a14; }
+  .fit-caution .fit-mark { background: #d7a548; color: #1b1406; }
+  .fit-clash .fit-mark { color: #1b0d0b; }
+}
+
+/* Close-up dialog */
+.closeup-dialog { width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; }
+.closeup-dialog > * + * { margin-top: 10px; }
+.closeup-start { display: grid; gap: 14px; justify-items: start; }
+.closeup-hint { font-size: 0.925rem; color: var(--muted); }
+.closeup-stage { display: grid; place-items: center; background: var(--stage); border-radius: 10px; overflow: hidden; }
+.closeup-canvas { display: block; max-width: 100%; max-height: 52dvh; touch-action: none; cursor: crosshair; }
+.closeup-error { color: var(--danger); font-size: 0.9rem; }

@@ -9,7 +9,7 @@ import type { Point } from '../viewer/transform'
 import { gainsFromSample, grayWorldGains } from '../color/whiteBalance'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { PhotoTip } from '../ui/PhotoTip'
-import { IconBack, IconBroom, IconDrop, IconFit, IconMinus, IconPlus, IconRoller, IconRotate, IconSwatches, IconTrash } from '../ui/icons'
+import { IconBack, IconBroom, IconDice, IconDrop, IconFit, IconMinus, IconPalette, IconPlus, IconRoller, IconRotate, IconSwatches, IconTrash } from '../ui/icons'
 import { ColorPanel, type ColorTab } from '../colors/ColorPanel'
 import { sampleAverage } from '../color/sample'
 import { rgbToHex } from '../color/lab'
@@ -39,6 +39,8 @@ import { CleanupPanel } from '../cleanup/CleanupPanel'
 import { CleanupDock, type CleanupTool } from '../cleanup/CleanupDock'
 import { useCleanup } from '../cleanup/useCleanup'
 import { releaseCleanup } from '../cleanup/client'
+import { useHarmony } from '../harmony/useHarmony'
+import { HarmonyPanel } from '../harmony/HarmonyPanel'
 
 export function ProjectScreen({ projectId, photoId }: { projectId: string; photoId?: string }) {
   const project = useLiveQuery(() => db.projects.get(projectId), [projectId], null)
@@ -119,7 +121,7 @@ function PhotoThumb({ photo, active, onSelect }: { photo: Photo; active: boolean
   )
 }
 
-type PanelKind = 'colors' | 'paint' | 'detect' | 'cleanup' | null
+type PanelKind = 'colors' | 'paint' | 'detect' | 'cleanup' | 'ideas' | null
 
 /** Panel and tool state that carries over when switching photos in a room. */
 let workspaceUi: { panel: PanelKind; tab: ColorTab; hex: string; tool: Tool; brush: number; shapeMode: ShapeMode; cleanupTool: CleanupTool } = {
@@ -260,6 +262,29 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
     setPanel('paint')
   }
 
+  // ----- colour ideas -----
+  const harmony = useHarmony({ projectId: photo.projectId, photo, image, catalog, surfaces, detected, active: panel === 'ideas' })
+  const [ideasAdding, setIdeasAdding] = useState<{ label: string } | null>(null)
+  const { setRepicking: setIdeasRepick, repickAt: ideasRepickAt } = harmony
+  useEffect(() => { if (panel !== 'ideas') { setIdeasAdding(null); setIdeasRepick(null) } }, [panel, setIdeasRepick])
+  const ideasAddingOn = !!ideasAdding
+  const ideasSelecting = panel === 'ideas' && !!ideasAdding && !!image
+  const ideasRepicking = panel === 'ideas' && !!harmony.repicking && !!image
+  const [surpriseHint, setSurpriseHint] = useState<string | null>(null)
+  useEffect(() => {
+    if (!surpriseHint) return
+    const t = setTimeout(() => setSurpriseHint(null), 3500)
+    return () => clearTimeout(t)
+  }, [surpriseHint])
+  const surpriseMe = () => {
+    const p = harmony.surpriseMe()
+    if (!p) return
+    const walls = surfaces.find((s) => s.kind === 'walls')
+    setSurpriseHint(walls && paint && !paint.hasArea(walls.id)
+      ? `Walls: ${p.walls.name}. Mark the walls in Paint to see it.`
+      : `Walls: ${p.walls.name}, door: ${p.door.name}`)
+  }
+
   // ----- tap to select -----
   const selectingTool = editing && tool === 'select'
   const cleanSelecting = cleaning && cleanupTool === 'select'
@@ -268,7 +293,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
     source: image?.display ?? null,
     width: image?.base.width ?? 0,
     height: image?.base.height ?? 0,
-    active: selectingTool || cleanSelecting,
+    active: selectingTool || cleanSelecting || ideasSelecting,
   })
   const [selectInclude, setSelectInclude] = useState(true)
   const selectStatus = useModelStatus('select')
@@ -277,7 +302,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
     [select.mask, image],
   )
   const clearSelection = select.clear
-  useEffect(() => { clearSelection(); setSelectInclude(true) }, [activeId, panel, clearSelection])
+  useEffect(() => { clearSelection(); setSelectInclude(true) }, [activeId, panel, ideasAddingOn, clearSelection])
 
   // ----- clean up -----
   const cleanup = useCleanup(photo.id, image, cleaning ? select.mask : null, clearSelection)
@@ -365,7 +390,8 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
         return
       }
       if (picking) return pickColor(p)
-      if (selectingTool || cleanSelecting) return addSelectPoint(p, selectInclude)
+      if (ideasRepicking) return ideasRepickAt(p)
+      if (selectingTool || cleanSelecting || ideasSelecting) return addSelectPoint(p, selectInclude)
       if (shaping) {
         const first = shape[0]
         if (first && shape.length >= 3 && Math.hypot(first.x - p.x, first.y - p.y) * scale < 24) return finishShape(shape)
@@ -385,7 +411,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       setWbMessage(null)
       void repo.setWhiteBalance(photo.id, { mode: 'sample', gains: res.gains, enabled: true, samplePoint: { x: p.x, y: p.y } })
     },
-    [image, photo.id, picking, pickColor, shaping, shape, finishShape, selectingTool, cleanSelecting, addSelectPoint, selectInclude, fixing, detection.pieces],
+    [image, photo.id, picking, pickColor, shaping, shape, finishShape, selectingTool, cleanSelecting, ideasSelecting, ideasRepicking, ideasRepickAt, addSelectPoint, selectInclude, fixing, detection.pieces],
   )
 
   // Brush and eraser.
@@ -504,7 +530,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
         })
       }
-      if (selectingTool || cleanSelecting) {
+      if (selectingTool || cleanSelecting || ideasSelecting) {
         for (const pt of select.points) {
           const sp = toScreen(pt)
           ctx.lineWidth = 2
@@ -535,7 +561,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       ctx.strokeStyle = '#fff'
       ctx.beginPath(); ctx.arc(s.x, s.y, 9, 0, Math.PI * 2); ctx.stroke()
     },
-    [wbOpen, wb, panel, colorTab, pickPoint, matchHex, shaping, shape, brushing, brush, selectingTool, cleanSelecting, select.points],
+    [wbOpen, wb, panel, colorTab, pickPoint, matchHex, shaping, shape, brushing, brush, selectingTool, cleanSelecting, ideasSelecting, select.points],
   )
 
   // Keyboard shortcuts (desktop).
@@ -644,6 +670,10 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
             onClick={() => openPanel(panel === 'cleanup' ? null : 'cleanup')}>
             <IconBroom /> Clean up
           </button>
+          <button type="button" className={panel === 'ideas' ? 'btn btn-primary' : 'btn'} aria-pressed={panel === 'ideas'}
+            onClick={() => openPanel(panel === 'ideas' ? null : 'ideas')}>
+            <IconPalette /> Ideas
+          </button>
           <button type="button" className={panel === 'colors' && !assigning ? 'btn btn-primary' : 'btn'} aria-pressed={panel === 'colors' && !assigning}
             onClick={() => openPanel(panel === 'colors' && !assigning ? null : 'colors')}>
             <IconSwatches /> Colors
@@ -660,7 +690,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           source={source}
           imageSize={image ? { width: image.base.width, height: image.base.height } : null}
           version={(image?.version ?? 0) * 1000 + (after ? 1 : 0)}
-          onTap={sampling || shaping || selectingTool || cleanSelecting || fixing ? onTap : undefined}
+          onTap={sampling || shaping || selectingTool || cleanSelecting || fixing || ideasSelecting || ideasRepicking ? onTap : undefined}
           pointerTool={pointerTool}
           onDoubleTap={brushing ? toggleEraser : undefined}
           onMultiTap={editing || cleaning ? multiTap : undefined}
@@ -670,6 +700,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           drawImageSpace={
             cleaning ? (holdOriginal || !cleanup.overlay ? undefined : (ctx) => { if (cleanup.overlay) ctx.drawImage(cleanup.overlay, 0, 0) })
             : panel === 'detect' && suggestOverlay && !showBefore ? (ctx) => ctx.drawImage(suggestOverlay, 0, 0)
+            : ideasSelecting && selectOverlay && !showBefore ? (ctx) => ctx.drawImage(selectOverlay, 0, 0)
             : (editing || assigning) && !showBefore ? (ctx) => {
               paint?.drawActive(ctx)
               if (selectingTool && selectOverlay) ctx.drawImage(selectOverlay, 0, 0)
@@ -678,7 +709,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           }
           drawOverlay={drawOverlay}
           onRotationChange={setRotation}
-          cursor={sampling || shaping || selectingTool || cleanSelecting ? 'crosshair' : fixing ? 'pointer' : brushing ? 'none' : undefined}
+          cursor={sampling || shaping || selectingTool || cleanSelecting || ideasSelecting || ideasRepicking ? 'crosshair' : fixing ? 'pointer' : brushing ? 'none' : undefined}
           label={`Photo: ${photo.name}`}
         />
         {compare && hasPaint && !showBefore && <SplitDivider split={split} onSplit={setSplit} />}
@@ -690,6 +721,8 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
         {picking && <div className="stage-hint" role="status">Tap the photo to pick a color</div>}
         {pencilHint && !gestureHint && <div className="stage-hint" role="status">Apple Pencil paints; fingers move the photo</div>}
         {gestureHint && <div className="stage-hint" role="status">{gestureHint}</div>}
+        {ideasRepicking && <div className="stage-hint" role="status">Tap the photo to pick the color again</div>}
+        {surpriseHint && !gestureHint && <div className="stage-hint surprise-hint" role="status">{surpriseHint}</div>}
         {(detection.running || detection.error) && !wbOpen && (
           <DetectStatus running={detection.running} error={detection.error} onRetry={detection.run} />
         )}
@@ -751,6 +784,10 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           )}
           {image && !wbOpen && !cleaning && (
             <div className="stage-controls">
+              <button type="button" className="stage-btn surprise-stage-btn" disabled={!catalog} onClick={surpriseMe}
+                title="Try a new palette chosen to suit your room">
+                <IconDice width={18} height={18} /> Surprise me
+              </button>
               <LightingControl index={lightIndex} onIndex={setLightIndex} />
               {hasPaint && <CompareButtons compare={compare} onCompare={setCompare} onHold={setHoldBefore} />}
             </div>
@@ -769,6 +806,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           canPick={!!image}
           onPick={() => setPicking((p) => !p)}
           onClose={() => openPanel(null)}
+          fitOf={harmony.elements.length ? harmony.fitOf : undefined}
           assign={assigning ? {
             surfaceName: assigning.name,
             currentCode: assigning.colorCode,
@@ -804,6 +842,37 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
             running: detection.running,
             onClick: () => (detection.record ? setPanel('detect') : detection.run()),
           }}
+        />
+      )}
+      {panel === 'ideas' && (
+        <HarmonyPanel
+          ready={!!catalog}
+          elements={harmony.elements}
+          palettes={harmony.palettes}
+          surprise={harmony.surprise}
+          appliedId={harmony.appliedId}
+          canUndo={harmony.canUndo}
+          onUndo={harmony.undo}
+          onApply={harmony.apply}
+          onSurprise={surpriseMe}
+          floorHex={harmony.floorHex}
+          adding={ideasAdding}
+          onStartAdd={() => { harmony.setRepicking(null); setIdeasAdding({ label: 'Sofa' }) }}
+          onAddLabel={(label) => setIdeasAdding({ label })}
+          onConfirmAdd={async () => {
+            if (!select.mask || !ideasAdding) return
+            if (await harmony.addFromMask(select.mask, ideasAdding.label)) setIdeasAdding(null)
+          }}
+          onCancelAdd={() => setIdeasAdding(null)}
+          select={{ include: selectInclude, onInclude: setSelectInclude, points: select.points.length, hasMask: !!select.mask, status: ideasSelecting ? selectStatusText : null, onClear: () => { clearSelection(); setSelectInclude(true) } }}
+          onAddCloseUp={harmony.addCloseUp}
+          onRemoveElement={harmony.removeElement}
+          onRemoveSwatch={harmony.removeSwatch}
+          repicking={harmony.repicking}
+          onRepick={(id, index) => { setIdeasAdding(null); harmony.setRepicking({ id, index }) }}
+          onCancelRepick={() => harmony.setRepicking(null)}
+          detect={{ show: !detection.record, running: detection.running, onClick: detection.run }}
+          onClose={() => openPanel(null)}
         />
       )}
       {panel === 'cleanup' && (

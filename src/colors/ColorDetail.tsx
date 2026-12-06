@@ -1,6 +1,8 @@
 import { useMemo } from 'react'
 import type { Catalog, CatalogColor } from '../catalog/catalog'
 import { IconBack, IconStar } from '../ui/icons'
+import { FitBadge } from '../harmony/FitBadge'
+import type { Fit } from '../harmony/palettes'
 
 /**
  * Neighbouring Behr colours for the "strip": lighter and darker colours of a
@@ -47,11 +49,13 @@ interface Props {
   onSelect: (c: CatalogColor) => void
   onFindSimilar: () => void
   onBack: () => void
+  /** "Works with your room?" (null when the room's fixed colours aren't known). */
+  fit?: Fit | null
   /** Primary action when choosing a colour for a surface. */
   use?: { label: string; current: boolean; onUse: () => void }
 }
 
-export function ColorDetail({ catalog, color, favorite, onToggleFavorite, onSelect, onFindSimilar, onBack, use }: Props) {
+export function ColorDetail({ catalog, color, favorite, onToggleFavorite, onSelect, onFindSimilar, onBack, fit, use }: Props) {
   const strip = useMemo(() => stripFor(catalog, color), [catalog, color])
   return (
     <article className="detail" aria-label={`${color.name} ${color.code}`}>
@@ -87,6 +91,7 @@ export function ColorDetail({ catalog, color, favorite, onToggleFavorite, onSele
             <div><dt>Family</dt><dd>{color.family}</dd></div>
             {color.collection && <div><dt>Collection</dt><dd>{color.collection}</dd></div>}
           </dl>
+          {fit && <FitBadge fit={fit} />}
           {color.retired && <p className="retired-note">Retired from Behr's chip display. Stores may still be able to mix it by name or code.</p>}
           {use && (
             <button type="button" className="btn btn-primary use-color" disabled={use.current} onClick={use.onUse}>{use.label}</button>

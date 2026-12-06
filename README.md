@@ -51,6 +51,7 @@ src/
   catalog/    Behr color list: loading, search, filters, nearest-color matching
   colors/     the color picker panel (browse, match, saved)
   ml/         in-browser models (Transformers.js in a worker): surface detection, trim, tap-to-select
+  harmony/    color ideas: fixed-element colors, rule-based Behr palettes, Surprise me, works-with-your-room check
   cleanup/    clutter removal: inpainting model in a worker, crop/blend math, Clean up panel and dock
   workers/    image processing off the main thread
   ui/         theme, icons, shared components
@@ -73,6 +74,21 @@ tests/        Vitest unit tests
 Tap something white or neutral gray, use **Auto-correct** (gray-world), or **Skip**. The
 correction is three per-channel gains applied in linear light, normalised so brightness doesn't
 change. It's stored per photo and can be toggled on and off or redone later.
+
+### Color ideas (harmony)
+Tap **Ideas** in a room. "What stays in the room" lists the fixed elements: the floor and cabinets found by
+surface detection (added automatically), anything tapped in the photo with Select, and close-up photos (draw around
+the item, or use the whole photo; only the colors and a tiny thumbnail are kept). Each gets 1 to 5 dominant colors
+(k-means in Lab on a small copy of the pixels) that can be removed or picked again from the photo.
+
+Palettes are rule-based and Behr-only (`src/harmony/palettes.ts`): safe neutrals sharing the room's undertone, then
+monochromatic, analogous, complementary and triadic schemes built from the room's most noticeable color. Every palette
+has Walls, Trim (a white matching the walls' undertone, clearly lighter), Ceiling (lighter than the walls) and
+Door/Accent (at least 25 LRV from the walls). Walls that clash with the room's undertones are never suggested.
+**Use this palette** sets Walls, Trim, Ceiling and Doors (and any surface named "accent"); **Undo** puts back the colors
+from before. **Surprise me** (in Ideas and under the photo) picks a random scheme, lightness and nearby Behr color each
+tap, never repeating the last 20 wall colors. When choosing a color by hand, the color's details show whether it
+works with the room.
 
 ### Behr colors
 Tap **Colors** in a room to open the picker:
