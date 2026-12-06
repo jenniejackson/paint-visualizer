@@ -45,3 +45,42 @@ export function decodeMask(bytes: Uint8Array, width: number, height: number): Ma
   }
   return { width, height, data }
 }
+
+/**
+ * Run-length encoding for a map of piece ids (-1 = none), as
+ * [varint value + 1, varint runLength] pairs. Used for detection pieces.
+ */
+export function encodeLabels(d: ArrayLike<number>): Uint8Array {
+  const out: number[] = []
+  const varint = (v: number) => {
+    while (v >= 0x80) { out.push((v & 0x7f) | 0x80); v = Math.floor(v / 128) }
+    out.push(v)
+  }
+  let i = 0
+  while (i < d.length) {
+    const v = d[i]
+    let j = i + 1
+    while (j < d.length && d[j] === v) j++
+    varint(v + 1)
+    varint(j - i)
+    i = j
+  }
+  return Uint8Array.from(out)
+}
+
+export function decodeLabels(bytes: Uint8Array, n: number): Int32Array {
+  const out = new Int32Array(n).fill(-1)
+  let p = 0, o = 0
+  const varint = () => {
+    let v = 0, mul = 1, b: number
+    do { b = bytes[p++]; v += (b & 0x7f) * mul; mul *= 128 } while (b & 0x80 && p < bytes.length)
+    return v
+  }
+  while (p < bytes.length && o < n) {
+    const v = varint() - 1
+    const end = Math.min(n, o + varint())
+    out.fill(v, o, end)
+    o = end
+  }
+  return out
+}

@@ -16,11 +16,14 @@ export function DetectStatus({ running, error, onRetry }: { running: boolean; er
             <strong>Finding walls, ceiling, doors and trim…</strong>
             {download ? (
               <>
-                <span>Downloading the room model, {download}. This happens once; after that it's saved on this device.</span>
+                <span>Downloading the detection models, {download}. This happens once; after that they're saved on this device. Wi-Fi recommended.</span>
                 <span className="detect-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>
               </>
             ) : (
-              <span>{slow ? "This device can't use its graphics chip for this, so it can take up to a minute." : 'This takes a few seconds.'}</span>
+              <span>
+                {status.step ? `${status.step}… ` : ''}
+                {slow ? "This device can't use its graphics chip for this, so it can take a minute or two." : 'This usually takes 10 to 30 seconds.'}
+              </span>
             )}
           </>
         ) : (

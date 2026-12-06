@@ -1,7 +1,7 @@
 /** Project and photo operations. All writes bump the project's `updatedAt` (autosave). */
 import { db as defaultDb, type Detection, type PaintDB, type Photo, type Project, type Surface, type SurfaceKind, type WhiteBalance } from './db'
 import type { Sheen } from '../color/recolor'
-import { decodeMask, encodeMask, isMaskEmpty, type Mask } from '../mask'
+import { decodeMask, encodeLabels, encodeMask, isMaskEmpty, type Mask } from '../mask'
 import { DETECTION_VERSION } from '../ml/regions'
 
 /** The surfaces every room starts with, and their usual sheens. */
@@ -200,13 +200,24 @@ export function makeRepo(db: PaintDB) {
     },
 
     /** Store detected regions (masks are run-length encoded, a few KB each). */
-    async saveDetection(photoId: string, d: { width: number; height: number; regions: { kind: Detection['regions'][number]['kind']; area: number; mask: Uint8Array }[]; trim: Detection['trim'] }): Promise<void> {
+    async saveDetection(photoId: string, d: {
+      width: number; height: number; regions: { kind: Detection['regions'][number]['kind']; area: number; mask: Uint8Array }[]; trim: Detection['trim']
+      pieces?: { width: number; height: number; data: Int32Array }
+    }): Promise<void> {
       await db.transaction('rw', db.photos, db.detections, async () => {
         if (!(await db.photos.where('id').equals(photoId).count())) return
         await db.detections.put({
           photoId, width: d.width, height: d.height, status: 'suggested', trim: d.trim, createdAt: Date.now(), version: DETECTION_VERSION,
           regions: d.regions.map((r) => ({ kind: r.kind, area: r.area, rle: encodeMask({ width: d.width, height: d.height, data: r.mask }) })),
+          pieces: d.pieces ? { width: d.pieces.width, height: d.pieces.height, rle: encodeLabels(d.pieces.data) } : undefined,
         })
+      })
+    },
+
+    /** Replace a detection's regions (after a piece was renamed with tap-to-fix). */
+    async updateDetectionRegions(photoId: string, width: number, height: number, regions: { kind: Detection['regions'][number]['kind']; area: number; mask: Uint8Array }[]): Promise<void> {
+      await db.detections.update(photoId, {
+        regions: regions.map((r) => ({ kind: r.kind, area: r.area, rle: encodeMask({ width, height, data: r.mask }) })),
       })
     },
 

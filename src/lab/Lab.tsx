@@ -48,16 +48,16 @@ export function Lab() {
       setPixels({ mid, mw, mh })
 
       // 1. Today's detection (SegFormer-B2 and clean-up).
-      setStatus('Running today’s detection…')
+      setStatus('Running the app’s detection…')
       const unsub = subscribeModels(() => {
         const s = modelStatus('segment')
-        if (s.total) setDownloads((d) => ({ ...d, 'Today’s room model (SegFormer-B2)': s.total }))
+        if (s.total) setDownloads((d) => ({ ...d, 'App’s detection models': s.total }))
       })
       let t = performance.now()
       const old = await detectSurfaces(bmp, mw, mh)
       unsub()
       setSteps((s) => ({ ...s, now: [{ stage: 'Total (first run includes the download)', ms: performance.now() - t }] }))
-      setDevices((d) => ({ ...d, 'Today’s room model': old.device.kind === 'webgpu' ? 'WebGPU' : 'WebAssembly' }))
+      setDevices((d) => ({ ...d, 'App’s room model': old.device.kind === 'webgpu' ? 'WebGPU' : 'WebAssembly' }))
       setNow({ regions: old.regions, trim: old.trim.found ? `found (${old.trim.hex})` : `not found (${old.trim.reason})` })
 
       // 2. The new way.
@@ -113,8 +113,8 @@ export function Lab() {
         <a href="./" className="lab-back">Back to the app</a>
         <h1>Detection test</h1>
         <p className="muted">
-          Compares today’s detection with a new way: Segment Anything 2.1 draws the outlines and a bigger room
-          model (SegFormer-B5) names them. Everything runs on this device. The first run downloads about 260 MB
+          Runs the app’s detection and this page’s copy of it (for trying changes) on one of your photos, side by
+          side, with the time each step takes. Everything runs on this device. The first run downloads about 260 MB
           with WebGPU (about 165 MB without), once; after that it’s kept in the browser. Your rooms aren’t changed.
         </p>
       </header>
@@ -144,10 +144,10 @@ export function Lab() {
       {pixels && (now || next) && (
         <section>
           <h2>3. Results</h2>
-          <label className="lab-row"><input type="checkbox" checked={outlines} onChange={(e) => setOutlines(e.target.checked)} /> Show the new outlines</label>
+          <label className="lab-row"><input type="checkbox" checked={outlines} onChange={(e) => setOutlines(e.target.checked)} /> Show the outlines</label>
           <div className="lab-results">
-            <Result title="Today" shown={now} px={pixels} outlines={false} failed={!busy && !now} />
-            <Result title="New" shown={next} px={pixels} outlines={outlines} failed={!busy && !next} />
+            <Result title="In the app" shown={now} px={pixels} outlines={false} failed={!busy && !now} />
+            <Result title="Test copy" shown={next} px={pixels} outlines={outlines} failed={!busy && !next} />
           </div>
         </section>
       )}
@@ -157,8 +157,8 @@ export function Lab() {
           <h2>Times and downloads</h2>
           <table className="lab-table">
             <tbody>
-              {steps.now.map((s, i) => <tr key={'a' + i}><td>Today: {s.stage}</td><td>{secs(s.ms)}</td></tr>)}
-              {steps.next.map((s, i) => <tr key={'b' + i}><td>New: {s.stage}{s.detail ? ` (${s.detail})` : ''}</td><td>{secs(s.ms)}</td></tr>)}
+              {steps.now.map((s, i) => <tr key={'a' + i}><td>App: {s.stage}</td><td>{secs(s.ms)}</td></tr>)}
+              {steps.next.map((s, i) => <tr key={'b' + i}><td>Test copy: {s.stage}{s.detail ? ` (${s.detail})` : ''}</td><td>{secs(s.ms)}</td></tr>)}
               {Object.entries(downloads).map(([k, v]) => <tr key={k}><td>Download: {k}</td><td>{MB(v)}</td></tr>)}
               {Object.entries(devices).map(([k, v]) => <tr key={k}><td>Runs on: {k}</td><td>{v}</td></tr>)}
             </tbody>

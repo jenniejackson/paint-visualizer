@@ -15,6 +15,8 @@ export interface ModelStatus {
   loaded: number
   total: number
   device?: MlDevice
+  /** What a running request is doing now (detection only). */
+  step?: string
 }
 
 interface Fake { handle(req: MlCall): Promise<unknown> }
@@ -45,6 +47,7 @@ function getWorker(): Worker {
     const msg = ev.data
     if (msg.type === 'progress') { setStatus(msg.model, { state: 'loading', loaded: msg.loaded, total: msg.total }); return }
     if (msg.type === 'ready') { setStatus(msg.model, { state: 'ready', device: msg.device }); return }
+    if (msg.type === 'step') { setStatus(msg.model, { step: msg.text }); return }
     const p = pending.get(msg.id)
     if (!p) return
     pending.delete(msg.id)
@@ -106,9 +109,9 @@ export function fitLong(width: number, height: number, maxLong: number): [number
   return [Math.max(1, Math.round(width * s)), Math.max(1, Math.round(height * s))]
 }
 
-/** SegFormer input: short side 512 (what it was trained at), long side at most 1024 (panoramas). */
+/** SegFormer-B5 input: short side 640 (what it was trained at), long side at most 1280 (panoramas). */
 export function segmentInputSize(width: number, height: number): [number, number] {
-  const s = Math.min(512 / Math.min(width, height), 1024 / Math.max(width, height))
+  const s = Math.min(640 / Math.min(width, height), 1280 / Math.max(width, height))
   return [Math.max(32, Math.round(width * s)), Math.max(32, Math.round(height * s))]
 }
 
@@ -122,8 +125,10 @@ export function detectSurfaces(source: CanvasImageSource, width: number, height:
   const [mw, mh] = fitLong(width, height, MID_LONG)
   const input = scalePixels(source, iw, ih)
   const mid = scalePixels(source, mw, mh)
+  const square = scalePixels(source, 1024, 1024)
+  setStatus('segment', { step: undefined })
   return withStatus('segment', () =>
-    call<SegmentResult>({ type: 'segment', input, iw, ih, mid, mw, mh, width, height }, [input.buffer, mid.buffer]))
+    call<SegmentResult>({ type: 'segment', input, iw, ih, mid, mw, mh, square, width, height }, [input.buffer, mid.buffer, square.buffer]))
 }
 
 /** Get a photo ready for tap-to-select (the slow step, ~1–5 s). `key` identifies the photo version. */

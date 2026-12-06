@@ -128,6 +128,12 @@ export interface Detection {
   createdAt: number
   /** Detection method version (see DETECTION_VERSION); missing = 1. */
   version?: number
+  /**
+   * The outlined pieces the regions were built from (ids, -1 = none) at a
+   * medium size, run-length encoded (encodeLabels). Lets a wrongly named piece
+   * be fixed with one tap. Missing for older detections.
+   */
+  pieces?: { width: number; height: number; rle: Uint8Array }
 }
 
 export class PaintDB extends Dexie {

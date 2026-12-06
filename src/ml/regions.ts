@@ -7,9 +7,10 @@
  * Bumped when detection improves; unused suggestions from an older version
  * are re-detected automatically. 2: edge-aware smoothing, straight edges,
  * tile/glass/wood excluded. 3: pixel-accurate edges, fuller ceiling, walls
- * seen in mirrors.
+ * seen in mirrors. 4: Segment Anything outlines named by SegFormer-B5, with
+ * pieces kept for tap-to-fix.
  */
-export const DETECTION_VERSION = 3
+export const DETECTION_VERSION = 4
 
 export type RegionKind = 'walls' | 'ceiling' | 'door' | 'trim' | 'floor' | 'window' | 'cabinets'
 
