@@ -1,5 +1,5 @@
 /** Project and photo operations. All writes bump the project's `updatedAt` (autosave). */
-import { db as defaultDb, type Detection, type PaintDB, type Photo, type Project, type Surface, type SurfaceKind, type WhiteBalance } from './db'
+import { db as defaultDb, type Cleanup, type CleanupPatch, type Detection, type PaintDB, type Photo, type Project, type Surface, type SurfaceKind, type WhiteBalance } from './db'
 import type { Sheen } from '../color/recolor'
 import { decodeMask, encodeLabels, encodeMask, isMaskEmpty, type Mask } from '../mask'
 import { DETECTION_VERSION } from '../ml/regions'
@@ -46,9 +46,10 @@ export function makeRepo(db: PaintDB) {
     },
 
     async deleteProject(id: string): Promise<void> {
-      await db.transaction('rw', [db.projects, db.photos, db.photoSettings, db.surfaces, db.masks, db.detections], async () => {
+      await db.transaction('rw', [db.projects, db.photos, db.photoSettings, db.surfaces, db.masks, db.detections, db.cleanups], async () => {
         const photoIds = await db.photos.where('projectId').equals(id).primaryKeys()
         await db.photoSettings.bulkDelete(photoIds)
+        await db.cleanups.bulkDelete(photoIds)
         await db.detections.bulkDelete(photoIds)
         await db.masks.where('photoId').anyOf(photoIds).delete()
         await db.surfaces.where('projectId').equals(id).delete()
@@ -225,11 +226,50 @@ export function makeRepo(db: PaintDB) {
       await db.detections.update(photoId, { status })
     },
 
+    getCleanup(photoId: string): Promise<Cleanup | undefined> {
+      return db.cleanups.get(photoId)
+    },
+
+    /** Add one clutter removal on top of the earlier ones. */
+    async addCleanupPatch(photoId: string, width: number, height: number, patch: Omit<CleanupPatch, 'id' | 'createdAt'>): Promise<void> {
+      await db.transaction('rw', [db.projects, db.photos, db.cleanups], async () => {
+        const photo = await db.photos.get(photoId)
+        if (!photo) return
+        const prev = await db.cleanups.get(photoId)
+        const patches = prev && prev.width === width && prev.height === height ? prev.patches : []
+        await db.cleanups.put({ photoId, width, height, patches: [...patches, { ...patch, id: newId(), createdAt: Date.now() }], updatedAt: Date.now() })
+        await touch(photo.projectId)
+      })
+    },
+
+    /** Undo the most recent removal. */
+    async undoCleanupPatch(photoId: string): Promise<void> {
+      await db.transaction('rw', [db.projects, db.photos, db.cleanups], async () => {
+        const prev = await db.cleanups.get(photoId)
+        if (!prev) return
+        const patches = prev.patches.slice(0, -1)
+        if (patches.length) await db.cleanups.put({ ...prev, patches, updatedAt: Date.now() })
+        else await db.cleanups.delete(photoId)
+        const photo = await db.photos.get(photoId)
+        if (photo) await touch(photo.projectId)
+      })
+    },
+
+    /** Put the photo back as it was taken. */
+    async clearCleanup(photoId: string): Promise<void> {
+      await db.transaction('rw', [db.projects, db.photos, db.cleanups], async () => {
+        await db.cleanups.delete(photoId)
+        const photo = await db.photos.get(photoId)
+        if (photo) await touch(photo.projectId)
+      })
+    },
+
     async deletePhoto(photoId: string): Promise<void> {
-      await db.transaction('rw', [db.projects, db.photos, db.photoSettings, db.masks, db.detections], async () => {
+      await db.transaction('rw', [db.projects, db.photos, db.photoSettings, db.masks, db.detections, db.cleanups], async () => {
         const photo = await db.photos.get(photoId)
         if (!photo) return
         await db.photoSettings.delete(photoId)
+        await db.cleanups.delete(photoId)
         await db.detections.delete(photoId)
         await db.masks.where('photoId').equals(photoId).delete()
         await db.photos.delete(photoId)

@@ -32,9 +32,10 @@ export interface Photo {
   /** Downscaled, upright JPEG that all processing uses. */
   working: Blob
   /**
-   * Optional edited version of `working` with the same size (e.g. clutter
-   * removed by a future inpainting step). When present, everything downstream
-   * (white balance, masks, recolouring) uses it instead of `working`.
+   * Optional edited version of `working` with the same size. When present,
+   * everything downstream uses it instead of `working`. Never written by the
+   * app (photo records are write-once): clutter removal is stored as patches
+   * in the `cleanups` table and drawn over this at load time.
    */
   edited?: Blob
   thumb: Blob
@@ -136,6 +137,35 @@ export interface Detection {
   pieces?: { width: number; height: number; rle: Uint8Array }
 }
 
+/**
+ * One clutter removal in a photo: the filled-in pixels as a PNG with soft
+ * edges (alpha), drawn over the working copy at (x, y). Stored as bytes, never
+ * a Blob (see PhotoSettings). Small JPEG thumbnails of the spot before and
+ * after are kept for the list of removals.
+ */
+export interface CleanupPatch {
+  id: string
+  x: number
+  y: number
+  width: number
+  height: number
+  png: Uint8Array
+  before: Uint8Array
+  after: Uint8Array
+  /** Which model filled it (see src/cleanup/protocol.ts). */
+  model: string
+  createdAt: number
+}
+
+/** Clutter removed from one photo, drawn over the working copy in order. */
+export interface Cleanup {
+  photoId: string
+  width: number
+  height: number
+  patches: CleanupPatch[]
+  updatedAt: number
+}
+
 export class PaintDB extends Dexie {
   projects!: EntityTable<Project, 'id'>
   photos!: EntityTable<Photo, 'id'>
@@ -145,6 +175,7 @@ export class PaintDB extends Dexie {
   surfaces!: EntityTable<Surface, 'id'>
   masks!: Table<SurfaceMask, [string, string]>
   detections!: EntityTable<Detection, 'photoId'>
+  cleanups!: EntityTable<Cleanup, 'photoId'>
 
   constructor(name = 'paint-visualizer') {
     super(name)
@@ -175,6 +206,8 @@ export class PaintDB extends Dexie {
     })
     // v5: automatically detected surfaces per photo.
     this.version(5).stores({ detections: 'photoId' })
+    // v6: clutter removed from photos (the photo records themselves stay write-once).
+    this.version(6).stores({ cleanups: 'photoId' })
   }
 }
 

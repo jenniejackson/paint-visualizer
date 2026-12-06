@@ -51,6 +51,7 @@ src/
   catalog/    Behr color list: loading, search, filters, nearest-color matching
   colors/     the color picker panel (browse, match, saved)
   ml/         in-browser models (Transformers.js in a worker): surface detection, trim, tap-to-select
+  cleanup/    clutter removal: inpainting model in a worker, crop/blend math, Clean up panel and dock
   workers/    image processing off the main thread
   ui/         theme, icons, shared components
 scripts/      Behr catalog builder (see scripts/README.md)
@@ -65,8 +66,8 @@ tests/        Vitest unit tests
   which is only downloaded when needed.
 - EXIF orientation: modern browsers apply it while decoding. The app checks this once and
   rotates manually if the browser doesn't.
-- Photos also have an optional `edited` copy (same size as the working copy). The planned
-  clutter-removal step will write it, and everything downstream uses it when present.
+- Clutter removed with **Clean up** is stored separately (see below) and drawn over the working copy when the
+  photo opens; everything downstream uses the cleaned photo. (Photo records also allow an `edited` copy, unused.)
 
 ### White balance
 Tap something white or neutral gray, use **Auto-correct** (gray-world), or **Skip**. The
@@ -167,10 +168,41 @@ the color (a*, b* in CIELAB) is replaced with the paint's. That's what keeps sha
 texture, and makes painting over a dark wall believable. Highlights roll off instead of clipping, and
 mask edges are softened slightly. Details: `src/color/recolor.ts`.
 
+### Clean up (clutter removal)
+Tap **Clean up** above the photo to erase clutter like clothes on the floor or things on a counter:
+
+1. With **Tap**, tap a thing and Segment Anything outlines it (hatched). **Exclude** takes a part back out.
+   **Mark another** keeps it marked so you can tap the next thing. **Brush** marks by hand (include the
+   shadow under a thing); **Eraser** takes marks back.
+2. Tap **Remove**. The marked area is grown slightly (to take in edge pixels), and an inpainting model fills it
+   in from what's around it. Each removal is listed with a before/after; **Undo last**, **Hold to see original**
+   and **Restore original photo** are in the panel.
+3. Everything else (white balance, Select, detection, paint) works on the cleaned photo, and paint renders on top
+   of it. Remove clutter before marking surfaces: an area left out of a wall's mask (because something stood in
+   front of it) stays unpainted until you brush it in.
+
+How it works (`src/cleanup/`):
+- `inpaint.ts` (pure, tested in `tests/cleanup.test.ts`): crop a square around the mark with about as much again
+  of its surroundings (at least 512 px), grow the mark by 0.5% of the photo's long side, run the model, and blend
+  the result back with a soft rim. Only the changed rectangle is kept, as a PNG with alpha.
+- `inpaint.worker.ts`: runs the model with ONNX Runtime Web, WebGPU first, WebAssembly if WebGPU fails or gives
+  a broken answer. The model file is downloaded once into the browser's cache and freed from memory when
+  the Clean up panel closes.
+- Two models (choose under **Model** in the panel):
+  - **Best quality**: LaMa (big-lama), ONNX export by Carve (`Carve/LaMa-ONNX`, `lama_fp32.onnx`, Apache-2.0),
+    208 MB, fixed 512 × 512.
+  - **Quick**: MI-GAN (Picsart, `andraniksargsyan/migan`, `migan_pipeline_v2.onnx`), about 30 MB.
+- Removals are stored per photo in the `cleanups` table as PNG bytes (never Blobs, and never by rewriting the
+  photo record, see `PhotoSettings` in `db.ts`) and drawn over the working copy when the photo opens.
+
+Limits: it can only erase and fill; it can't make a bed, fold clothes or redraw objects (that needs a large
+generative model that doesn't run on an iPad). Fills are done at 512 px, so a big area comes out softer than the
+photo around it; remove a big pile in a few pieces. Long straight lines (a baseboard or a tile grout line running
+behind the thing) can come out bent.
+
 Masks are stored compactly (run-length encoded, a few KB each) and never as Blobs, so they can be
 saved repeatedly without hitting Safari's IndexedDB Blob bug. The mask and brush code lives in
-`src/mask/` so the clutter-removal step can reuse it. Painting renders on top of a photo's cleaned
-copy when one exists.
+`src/mask/` so the clutter-removal step can reuse it. Painting renders on top of the photo with clutter removed.
 
 ## Roadmap
 
@@ -179,7 +211,7 @@ copy when one exists.
 3. ✅ Manual masks and realistic recoloring
 4. ✅ AI selection (SegFormer auto-suggest with trim detection, SlimSAM tap-to-select)
 5. Time-of-day lighting: a slider to preview the paint in morning, midday, evening and lamp light
-6. Clutter removal: tap or brush over clutter and an in-browser inpainting model fills in what's behind it
+6. ✅ Clutter removal: tap or brush over clutter and an in-browser inpainting model fills in what's behind it
 7. Harmony suggestions, including a **Surprise me** button that picks a fresh palette that suits the furnishings on every tap
 8. Schemes, compare view, shopping list, paint estimate, exports, and a **Final room view**:
    - a swipeable full-screen showcase of every painted photo of the room, with the colors listed and save as image

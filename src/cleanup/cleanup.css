@@ -1,0 +1,51 @@
+/*
+ * Clean up: the same quiet panel and dock as painting. The one distinct thing
+ * is the before/after pair for each removal, joined edge to edge like a
+ * contact sheet so the difference reads at a glance.
+ */
+/* At the top of the photo: clutter is mostly on the floor, at the bottom. */
+.tool-dock.cleanup-dock { top: 10px; bottom: auto; }
+.cleanup-dock .dock-remove { margin-left: auto; min-height: 50px; padding: 0 20px; }
+.cleanup-dock .dock-options { justify-content: flex-start; }
+
+.cleanup-progress {
+  display: grid; gap: 4px; padding: 10px 12px;
+  border-radius: 10px; background: var(--accent-soft); font-size: 0.9rem;
+}
+.cleanup-progress span { color: var(--muted); }
+.cleanup-error { font-size: 0.9rem; color: var(--danger); }
+
+.cleanup-section { display: grid; gap: 10px; }
+.cleanup-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.cleanup-section-head h3 { font-size: 0.95rem; }
+.cleanup-section-head .muted { font-size: 0.8rem; }
+
+.removals {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px;
+}
+.removal {
+  display: grid; grid-template-columns: 1fr 1fr; max-width: 300px;
+  border-radius: 8px; overflow: hidden; border: 1px solid var(--border); background: var(--stage);
+}
+.removal figure { margin: 0; position: relative; aspect-ratio: 4 / 3; }
+.removal figure + figure { border-left: 2px solid var(--surface); }
+.removal img { width: 100%; height: 100%; object-fit: cover; }
+.removal figcaption {
+  position: absolute; left: 6px; bottom: 6px; padding: 1px 7px; border-radius: 6px;
+  background: rgb(0 0 0 / 0.55); color: #fff; font-size: 0.75rem; font-weight: 500;
+}
+.hold-btn { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+.cleanup-tips { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; font-size: 0.875rem; color: var(--muted); }
+
+.cleanup-model { font-size: 0.9rem; border-top: 1px solid var(--border); padding-top: 8px; }
+.cleanup-model summary { cursor: pointer; min-height: 36px; display: flex; align-items: center; color: var(--muted); }
+.cleanup-model-body { display: grid; gap: 8px; padding: 4px 0 4px; }
+.cleanup-model-option { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.cleanup-model-option input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--accent); flex: none; }
+.cleanup-model-option > span { display: grid; gap: 1px; }
+.cleanup-model-option .muted { font-size: 0.825rem; }
+.small { font-size: 0.8rem; }
+/* Below the dock, which sits at the top of the photo while cleaning up. */
+.stage-hint.stage-hint-low { top: auto; bottom: calc(12px + var(--safe-bottom)); }
