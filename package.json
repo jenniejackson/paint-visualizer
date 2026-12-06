@@ -13,6 +13,7 @@
     "build:catalog": "node scripts/build-behr-catalog.mjs"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
     "exifr": "^7.1.3",

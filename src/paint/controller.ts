@@ -148,6 +148,12 @@ export class PaintController {
     return v
   }
 
+  /** Whether any surface has an area marked in this photo (painted or not). */
+  get anyArea(): boolean {
+    for (const id of this.masks.keys()) if (this.hasArea(id)) return true
+    return false
+  }
+
   /** Whether anything is painted (for showing before/after controls). */
   get hasPaint(): boolean {
     return this.surfaces.some((s) => s.hex && !s.hidden && this.hasArea(s.id))
@@ -265,16 +271,64 @@ export class PaintController {
     this.committed(id)
   }
 
+  /**
+   * Add masks (full photo size, 0..255) to several surfaces' areas at once,
+   * as one undo step: used for accepting detected surfaces. Where a later
+   * entry overlaps an earlier one, the later one wins (e.g. trim cuts its
+   * band out of the walls), so pass them in that order.
+   */
+  applyMasks(entries: { surfaceId: string; data: Uint8Array }[]): void {
+    const step = []
+    const n = this.width * this.height
+    const touched = new Set<string>()
+    const befores = new Map<string, Uint8Array>()
+    const snapshot = (id: string) => {
+      if (!befores.has(id)) befores.set(id, this.maskFor(id).data.slice())
+    }
+    for (const { surfaceId, data } of entries) {
+      if (data.length !== n) continue
+      snapshot(surfaceId)
+      const m = this.maskFor(surfaceId).data
+      for (let i = 0; i < n; i++) if (data[i] > m[i]) m[i] = data[i]
+      touched.add(surfaceId)
+      // Overlapping coverage from this entry is removed from surfaces filled earlier in this batch.
+      for (const other of touched) {
+        if (other === surfaceId) continue
+        const o = this.maskFor(other).data
+        for (let i = 0; i < n; i++) if (data[i] && o[i]) o[i] = Math.min(o[i], 255 - data[i])
+      }
+    }
+    const full = { x0: 0, y0: 0, x1: this.width, y1: this.height }
+    for (const id of touched) step.push(this.history.makeEdit(id, this.maskFor(id), befores.get(id)!, full))
+    this.history.pushStep(step)
+    for (const id of touched) this.afterEdit(id, full)
+  }
+
+  /** Add (or cut) one mask on the active surface, e.g. a tap-to-select result. */
+  applyMask(data: Uint8Array, mode: BrushMode): void {
+    const id = this.activeId
+    if (!id || data.length !== this.width * this.height) return
+    const mask = this.maskFor(id)
+    const before = mask.data.slice()
+    const m = mask.data
+    if (mode === 'add') { for (let i = 0; i < m.length; i++) if (data[i] > m[i]) m[i] = data[i] }
+    else for (let i = 0; i < m.length; i++) if (data[i]) m[i] = Math.min(m[i], 255 - data[i])
+    const rect = maskBounds({ width: this.width, height: this.height, data })
+    if (!rect) return
+    this.history.record(id, mask, before, rect)
+    this.afterEdit(id, rect)
+  }
+
   undo(): void {
     this.cancelStroke()
-    const e = this.history.undo((k) => this.masks.get(k))
-    if (e) this.afterEdit(e.key, e.rect)
+    const s = this.history.undoStep((k) => this.masks.get(k))
+    if (s) for (const e of s) this.afterEdit(e.key, e.rect)
   }
 
   redo(): void {
     this.cancelStroke()
-    const e = this.history.redo((k) => this.masks.get(k))
-    if (e) this.afterEdit(e.key, e.rect)
+    const s = this.history.redoStep((k) => this.masks.get(k))
+    if (s) for (const e of s) this.afterEdit(e.key, e.rect)
   }
 
   private afterEdit(id: string, rect: Rect) {

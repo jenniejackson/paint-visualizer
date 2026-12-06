@@ -8,6 +8,8 @@ import Dexie, { type EntityTable, type Table } from 'dexie'
 import type { Gains } from '../color/whiteBalance'
 import type { PhotoKind } from '../photo/sizing'
 import type { Sheen } from '../color/recolor'
+import type { RegionKind } from '../ml/regions'
+import type { TrimResult } from '../ml/analyze'
 
 export interface Project {
   id: string
@@ -110,6 +112,22 @@ export interface SurfaceMask {
   updatedAt: number
 }
 
+/**
+ * Surfaces suggested by automatic detection for one photo (see src/ml/).
+ * Kept after they're used, so they can be reviewed again and so later steps
+ * (e.g. colour harmony) can find the floor and furniture.
+ */
+export interface Detection {
+  photoId: string
+  width: number
+  height: number
+  /** `suggested` until the person uses or dismisses them. */
+  status: 'suggested' | 'applied' | 'dismissed'
+  regions: { kind: RegionKind; area: number; rle: Uint8Array }[]
+  trim: TrimResult
+  createdAt: number
+}
+
 export class PaintDB extends Dexie {
   projects!: EntityTable<Project, 'id'>
   photos!: EntityTable<Photo, 'id'>
@@ -118,6 +136,7 @@ export class PaintDB extends Dexie {
   recents!: EntityTable<RecentColor, 'code'>
   surfaces!: EntityTable<Surface, 'id'>
   masks!: Table<SurfaceMask, [string, string]>
+  detections!: EntityTable<Detection, 'photoId'>
 
   constructor(name = 'paint-visualizer') {
     super(name)
@@ -146,6 +165,8 @@ export class PaintDB extends Dexie {
       surfaces: 'id, projectId',
       masks: '[photoId+surfaceId], photoId, surfaceId',
     })
+    // v5: automatically detected surfaces per photo.
+    this.version(5).stores({ detections: 'photoId' })
   }
 }
 

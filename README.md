@@ -50,7 +50,7 @@ src/
   paint/      surfaces panel, tool dock, before/after controls
   catalog/    Behr color list: loading, search, filters, nearest-color matching
   colors/     the color picker panel (browse, match, saved)
-  ml/         in-browser models (milestone 4+)
+  ml/         in-browser models (Transformers.js in a worker): surface detection, trim, tap-to-select
   workers/    image processing off the main thread
   ui/         theme, icons, shared components
 scripts/      Behr catalog builder (see scripts/README.md)
@@ -91,6 +91,27 @@ Tap **Colors** in a room to open the picker:
 Where the color data comes from and how it's checked: [scripts/README.md](scripts/README.md).
 On-screen colors are approximations; always check a real sample in your room's light.
 
+### Finding surfaces automatically
+The first time a photo is opened (right after the white-balance step), the app looks for the
+**walls, ceiling, doors and trim**, plus the floor, windows and cabinets, and shows what it found
+in **Found in this photo**, each area tinted on the photo. Pick what each one is painted as (or
+**Don't paint**), then tap **Use these**; it's one undo step. **Not now** keeps them for later:
+**Paint → Review detected surfaces** brings them back, and **Detect again** re-runs it.
+
+- **Walls, ceiling, doors, floor, windows, cabinets:** SegFormer-B2 trained on ADE20K
+  (`Xenova/segformer-b2-finetuned-ade-512-512`), then snapped to the edges in the photo with a
+  guided filter so a wall stops at the door frame instead of in blocky steps.
+- **Trim:** ADE20K has no "trim" class, so it's found from where trim usually is and how it looks:
+  thin bands where walls meet the floor (baseboards), doors and windows (casings) and the ceiling
+  (crown), keeping pixels that differ in color from both sides and match the most common such
+  color. It works when trim contrasts with the walls (e.g. white trim, beige walls). It can't
+  separate trim painted the same color as the walls, it can miss casings that the model counted as
+  part of a door, and it can pick up a thin strip of something else along those edges. Check it,
+  then fix it with **Select** (below), the brush or the eraser.
+- The first run downloads the model once (about 56 MB with WebGPU, about 29 MB without), then it's
+  kept in the browser's cache. It uses WebGPU where available (iPadOS 26 / Safari 26 and newer,
+  recent Chrome) and falls back to WebAssembly, which is slower.
+
 ### Painting surfaces
 Tap **Paint** in a room. Every room starts with **Walls, Trim, Ceiling and Doors**; add your own
 (e.g. "Accent wall") at the bottom of the list. A surface's color and sheen apply to every photo of
@@ -99,6 +120,10 @@ the room; the area it covers is marked separately in each photo.
 1. Tap a surface, then **Choose color**. While you look at colors, the photo previews them on that
    surface; tap **Use for Walls** (or whichever surface) to keep one.
 2. Mark where it is with the tools over the photo:
+   - **Select** (tap-to-select with Segment Anything, `Xenova/slimsam-77-uniform`, ~40 MB,
+     downloaded the first time you use it): tap the surface and its whole area is outlined. Switch to
+     **Exclude** and tap a spot to take it out (e.g. a picture on the wall); **Include** adds more.
+     Then **Add to Walls** (or **Cut from Walls**). Edges are snapped to the photo like detection.
    - **Brush** and **Eraser**, with a size slider. On iPad, once you use an Apple Pencil, the pencil
      paints (pressure makes the line thinner) and fingers move and zoom the photo, like drawing apps.
    - **Shape** for straight edges (trim, door frames): tap the corners, then tap the first corner
@@ -110,7 +135,7 @@ the room; the area it covers is marked separately in each photo.
 4. **Compare** shows a draggable before/after divider; **Hold for before** shows the unpainted photo
    while you hold it. The eye button hides a surface.
 
-Desktop shortcuts: **B** brush, **E** eraser, **P** shape, **V** move, **[ ]** brush size,
+Desktop shortcuts: **S** select, **B** brush, **E** eraser, **P** shape, **V** move, **[ ]** brush size,
 **⌘Z / ⇧⌘Z** (Ctrl on Windows) undo/redo, **C** compare, hold **\\** for before, hold **Space** and drag
 to pan, **Enter** finishes a shape, **Backspace** removes its last corner, **Esc** cancels it.
 
@@ -130,8 +155,15 @@ copy when one exists.
 1. ✅ Scaffold, photo input, viewer, storage, white balance
 2. ✅ Behr catalog and color tools
 3. ✅ Manual masks and realistic recoloring
-4. AI selection (SegFormer auto-suggest, SlimSAM tap-to-select)
-5. Clutter removal: tap or brush over clutter and an in-browser inpainting model fills in what's behind it
-6. Harmony suggestions, including a **Surprise me** button that picks a fresh palette that suits the furnishings on every tap
-7. Schemes, compare view, shopping list, paint estimate, exports
-8. Polish: PWA, iPad performance, accessibility, deploy
+4. ✅ AI selection (SegFormer auto-suggest with trim detection, SlimSAM tap-to-select)
+5. Time-of-day lighting: a slider to preview the paint in morning, midday, evening and lamp light
+6. Clutter removal: tap or brush over clutter and an in-browser inpainting model fills in what's behind it
+7. Harmony suggestions, including a **Surprise me** button that picks a fresh palette that suits the furnishings on every tap
+8. Schemes, compare view, shopping list, paint estimate, exports, and a **Final room view**:
+   - a swipeable full-screen showcase of every painted photo of the room, with the colors listed and save as image
+   - automatic perspective straightening (upright verticals, level horizon, found from the room's straight edges),
+     fine-tuned with sliders or by dragging guide lines onto a door frame
+   - brightness and white-balance matching so all the photos look like one set
+9. Polish: PWA, iPad performance, accessibility, deploy
+10. Optional: a simple 3D box of the room, built from the paint-estimate dimensions, with your colors on the walls,
+    ceiling and trim
