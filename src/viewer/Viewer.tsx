@@ -1,8 +1,9 @@
 /**
  * Zoom/pan photo viewer drawn on a <canvas>.
  *
- * - iPad: one-finger drag pans, two-finger pinch zooms and pans, double-tap
- *   toggles fit / zoomed in.
+ * - iPad: one-finger drag pans, two-finger pinch zooms and pans, a two-finger
+ *   twist rotates (snapping to square near quarter turns), double-tap toggles
+ *   fit / zoomed in. Rotation only turns the view; edits stay in image pixels.
  * - Desktop: drag pans, scroll wheel or trackpad pinch zooms at the pointer,
  *   double-click toggles, keyboard + / - / 0. Right-drag, middle-drag or
  *   Space-drag always pan, even with a drawing tool.
@@ -16,12 +17,15 @@
  *   preview); `drawOverlay` draws on top in screen coordinates.
  */
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
-import { clampView, fitView, imageToScreen, panBy, screenToImage, wheelFactor, zoomAt, type Point, type Size, type View } from './transform'
+import { clampView, fitScale, fitView, FIT_PADDING, imageToScreen, normalizeAngle, panBy, rotateAt, screenToImage, snapRotation, wheelFactor, zoomAt, type Point, type Size, type View } from './transform'
 
 export interface ViewerHandle {
   zoomIn(): void
   zoomOut(): void
+  /** Show the whole photo, upright. */
   fit(): void
+  /** Turn a quarter turn clockwise (or anticlockwise with -1) and show the whole photo. */
+  rotate90(dir?: 1 | -1): void
   /** Repaint now (for changes made outside React, e.g. while brushing). */
   redraw(): void
 }
@@ -61,6 +65,8 @@ export interface ViewerProps {
   /** Bump to force a redraw when `source` pixels change in place. */
   version?: number
   cursor?: string
+  /** Called with the view's rotation in whole degrees (-179..180) when it changes. */
+  onRotationChange?: (degrees: number) => void
   label: string
   ref?: Ref<ViewerHandle>
 }
@@ -68,9 +74,12 @@ export interface ViewerProps {
 const TAP_SLOP = 8 // px
 const TAP_MS = 400
 const DOUBLE_TAP_MS = 300
+/** A two-finger twist must pass this before the view starts turning, so pinches stay level. */
+const TWIST_START = (12 * Math.PI) / 180
+const QUARTER = Math.PI / 2
 
 export function Viewer(props: ViewerProps) {
-  const { source, imageSize, onTap, onDoubleTap, onMultiTap, pointerTool, onHover, drawOverlay, version, cursor, label, ref, split, beforeSource } = props
+  const { source, imageSize, onTap, onDoubleTap, onMultiTap, pointerTool, onHover, drawOverlay, version, cursor, label, ref, split, beforeSource, onRotationChange } = props
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [viewport, setViewport] = useState<Size>({ width: 0, height: 0 })
@@ -79,6 +88,12 @@ export function Viewer(props: ViewerProps) {
   useEffect(() => {
     viewRef.current = view
   }, [view])
+  const degrees = view ? Math.round((normalizeAngle(view.rot ?? 0) * 180) / Math.PI) : 0
+  const onRotationRef = useRef(onRotationChange)
+  onRotationRef.current = onRotationChange
+  useEffect(() => {
+    onRotationRef.current?.(degrees === -180 ? 180 : degrees)
+  }, [degrees])
 
   // Track container size.
   useEffect(() => {
@@ -98,12 +113,14 @@ export function Viewer(props: ViewerProps) {
   const lastFit = useRef<number | null>(null)
   useEffect(() => {
     if (!imageSize || viewport.width === 0) return
+    const rot = viewRef.current?.rot ?? 0
     const wasFitted = lastFit.current !== null && viewRef.current !== null && Math.abs(viewRef.current.scale / lastFit.current - 1) < 0.01
-    lastFit.current = fitView(imageSize, viewport).scale
-    if (lastImgKey.current !== imgKey || !viewRef.current || wasFitted) {
-      // New photo, or the whole photo was showing: keep showing all of it (e.g. when a panel opens).
+    const newPhoto = lastImgKey.current !== imgKey || !viewRef.current
+    lastFit.current = fitScale(imageSize, viewport, FIT_PADDING, newPhoto ? 0 : rot)
+    if (newPhoto || wasFitted) {
+      // New photo (upright), or the whole photo was showing: keep showing all of it (e.g. when a panel opens).
       lastImgKey.current = imgKey
-      setView(fitView(imageSize, viewport))
+      setView(fitView(imageSize, viewport, newPhoto ? 0 : rot))
     } else {
       setView((v) => (v ? clampView(v, imageSize, viewport) : v))
     }
@@ -119,10 +136,23 @@ export function Viewer(props: ViewerProps) {
 
   const center = useCallback(() => ({ x: viewport.width / 2, y: viewport.height / 2 }), [viewport])
 
+  /** Fit the whole photo at rotation `rot`, remembering that scale as "fitted". */
+  const fitAt = useCallback(
+    (rot: number) => {
+      if (!imageSize) return
+      const v = fitView(imageSize, viewport, rot)
+      lastFit.current = v.scale
+      setView(v)
+    },
+    [imageSize, viewport],
+  )
+  const quarter = (rot: number) => Math.round(rot / QUARTER) * QUARTER
+
   const toggleZoom = useCallback(
     (at: Point) => {
       if (!imageSize) return
-      const fit = fitView(imageSize, viewport)
+      const rot = viewRef.current?.rot ?? 0
+      const fit = fitView(imageSize, viewport, rot)
       update((v) => (v.scale > fit.scale * 1.05 ? fit : zoomAt(v, Math.max(2, 1 / v.scale), at)))
     },
     [imageSize, viewport, update],
@@ -146,7 +176,9 @@ export function Viewer(props: ViewerProps) {
     ctx.clearRect(0, 0, w, h)
     if (!source || !imageSize || !v) return
     const toImage = () => {
-      ctx.setTransform(dpr * v.scale, 0, 0, dpr * v.scale, dpr * v.tx, dpr * v.ty)
+      const k = dpr * v.scale, r = v.rot ?? 0
+      const c = Math.cos(r) * k, sn = Math.sin(r) * k
+      ctx.setTransform(c, sn, -sn, c, dpr * v.tx, dpr * v.ty)
       // Smooth when shrinking; show crisp pixels when zoomed far in.
       ctx.imageSmoothingEnabled = v.scale < 3
       ctx.imageSmoothingQuality = 'high'
@@ -179,10 +211,11 @@ export function Viewer(props: ViewerProps) {
     () => ({
       zoomIn: () => update((v) => zoomAt(v, 1.5, center())),
       zoomOut: () => update((v) => zoomAt(v, 1 / 1.5, center())),
-      fit: () => imageSize && setView(fitView(imageSize, viewport)),
+      fit: () => fitAt(0),
+      rotate90: (dir = 1) => fitAt(normalizeAngle(quarter(viewRef.current?.rot ?? 0) + dir * QUARTER)),
       redraw,
     }),
-    [update, center, imageSize, viewport, redraw],
+    [update, center, fitAt, redraw],
   )
 
   useEffect(() => {
@@ -208,6 +241,8 @@ export function Viewer(props: ViewerProps) {
     start: Point; t: number; moved: boolean; multi: boolean; tool: boolean; panOnly: boolean
     /** Where each pointer went down, and the most touch pointers down at once (for 2- and 3-finger taps). */
     starts: Map<number, Point>; fingers: number; onlyTouch: boolean
+    /** Two-finger twist so far (radians), and whether it has passed TWIST_START and is turning the view. */
+    twist: number; rotating: boolean
   } | null>(null)
   const lastTap = useRef<{ t: number; p: Point } | null>(null)
   const spaceDown = useRef(false)
@@ -246,6 +281,7 @@ export function Viewer(props: ViewerProps) {
       gesture.current = {
         start: p, t: performance.now(), moved: false, multi: false, tool, panOnly,
         starts: new Map([[e.pointerId, p]]), fingers: e.pointerType === 'touch' ? 1 : 0, onlyTouch: e.pointerType === 'touch',
+        twist: 0, rotating: false,
       }
       if (tool) {
         onHover?.(null, viewRef.current?.scale ?? 1)
@@ -296,7 +332,17 @@ export function Viewer(props: ViewerProps) {
       const prevDist = Math.hypot(prev.x - other.x, prev.y - other.y)
       const nextDist = Math.hypot(p.x - other.x, p.y - other.y)
       const factor = prevDist > 0 ? nextDist / prevDist : 1
-      update((v) => panBy(zoomAt(v, factor, prevMid), nextMid.x - prevMid.x, nextMid.y - prevMid.y))
+      let turn = 0
+      if (g && prevDist > 20 && nextDist > 20) {
+        const d = normalizeAngle(Math.atan2(p.y - other.y, p.x - other.x) - Math.atan2(prev.y - other.y, prev.x - other.x))
+        g.twist += d
+        if (g.rotating) turn = d
+        else if (Math.abs(g.twist) > TWIST_START) { g.rotating = true; turn = g.twist }
+      }
+      update((v) => {
+        const z = panBy(zoomAt(v, factor, prevMid), nextMid.x - prevMid.x, nextMid.y - prevMid.y)
+        return turn ? rotateAt(z, turn, nextMid) : z
+      })
       ptrs.set(e.pointerId, p)
     }
   }
@@ -307,6 +353,13 @@ export function Viewer(props: ViewerProps) {
     const g = gesture.current
     if (pointers.current.size > 0) return
     gesture.current = null
+    if (g?.rotating) {
+      // Settle a twist that ended close to square onto the quarter turn.
+      update((v) => {
+        const r = v.rot ?? 0, snapped = snapRotation(r)
+        return snapped === r ? v : rotateAt(v, snapped - r, center())
+      })
+    }
     if (g?.tool) {
       if (e.type === 'pointercancel') pointerTool?.cancel()
       else pointerTool?.up()
@@ -365,7 +418,7 @@ export function Viewer(props: ViewerProps) {
     switch (e.key) {
       case '+': case '=': update((v) => zoomAt(v, 1.25, center())); break
       case '-': case '_': update((v) => zoomAt(v, 0.8, center())); break
-      case '0': if (imageSize) setView(fitView(imageSize, viewport)); break
+      case '0': fitAt(0); break
       case 'ArrowLeft': update((v) => panBy(v, step, 0)); break
       case 'ArrowRight': update((v) => panBy(v, -step, 0)); break
       case 'ArrowUp': update((v) => panBy(v, 0, step)); break

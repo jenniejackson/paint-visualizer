@@ -9,7 +9,7 @@ import type { Point } from '../viewer/transform'
 import { gainsFromSample, grayWorldGains } from '../color/whiteBalance'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { PhotoTip } from '../ui/PhotoTip'
-import { IconBack, IconBroom, IconDrop, IconFit, IconMinus, IconPlus, IconRoller, IconSwatches, IconTrash } from '../ui/icons'
+import { IconBack, IconBroom, IconDrop, IconFit, IconMinus, IconPlus, IconRoller, IconRotate, IconSwatches, IconTrash } from '../ui/icons'
 import { ColorPanel, type ColorTab } from '../colors/ColorPanel'
 import { sampleAverage } from '../color/sample'
 import { rgbToHex } from '../color/lab'
@@ -463,6 +463,8 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
     else if (paint.canRedo) { paint.redo(); setGestureHint('Redo') }
   }, [paint, cleaning, undoMark, redoMark, canUndoMark, canRedoMark])
 
+  const [rotation, setRotation] = useState(0)
+
   const onHover = useCallback((p: Point | null, scale: number) => {
     hover.current = p ? { p, scale } : null
     viewer.current?.redraw()
@@ -605,8 +607,18 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       <div className="toolbar" role="toolbar" aria-label="Photo tools">
         <div className="toolgroup">
           <button type="button" className="icon-btn" aria-label="Zoom out" onClick={() => viewer.current?.zoomOut()}><IconMinus /></button>
-          <button type="button" className="icon-btn" aria-label="Fit to screen" onClick={() => viewer.current?.fit()}><IconFit /></button>
+          <button type="button" className="icon-btn" aria-label="Fit to screen" title="Show the whole photo, upright" onClick={() => viewer.current?.fit()}><IconFit /></button>
           <button type="button" className="icon-btn" aria-label="Zoom in" onClick={() => viewer.current?.zoomIn()}><IconPlus /></button>
+          <button
+            type="button"
+            className={rotation ? 'icon-btn rotate-btn rotated' : 'icon-btn rotate-btn'}
+            aria-label={rotation ? `Rotate a quarter turn (now ${rotation}°)` : 'Rotate a quarter turn'}
+            title="Rotate. Fit to screen straightens it again."
+            onClick={() => viewer.current?.rotate90()}
+          >
+            <IconRotate />
+            {rotation !== 0 && <span className="rotation-angle">{rotation}°</span>}
+          </button>
         </div>
         <div className="toolgroup">
           {wbApplied && !wbOpen && (
@@ -665,6 +677,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
             : undefined
           }
           drawOverlay={drawOverlay}
+          onRotationChange={setRotation}
           cursor={sampling || shaping || selectingTool || cleanSelecting ? 'crosshair' : fixing ? 'pointer' : brushing ? 'none' : undefined}
           label={`Photo: ${photo.name}`}
         />

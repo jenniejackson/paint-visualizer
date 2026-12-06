@@ -74,6 +74,8 @@ img { display: block; }
 .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 .icon-btn { width: var(--tap); padding: 0; background: transparent; border-color: transparent; }
 .icon-btn:hover { background: var(--surface-2); border-color: var(--border); }
+.rotate-btn.rotated { width: auto; padding: 0 8px; gap: 3px; color: var(--accent); }
+.rotation-angle { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .input {
   min-height: var(--tap); padding: 0 12px; flex: 1; min-width: 0;
