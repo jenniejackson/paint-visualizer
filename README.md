@@ -156,7 +156,14 @@ copy when one exists.
 2. ✅ Behr catalog and color tools
 3. ✅ Manual masks and realistic recoloring
 4. ✅ AI selection (SegFormer auto-suggest with trim detection, SlimSAM tap-to-select)
-5. Clutter removal: tap or brush over clutter and an in-browser inpainting model fills in what's behind it
-6. Harmony suggestions, including a **Surprise me** button that picks a fresh palette that suits the furnishings on every tap
-7. Schemes, compare view, shopping list, paint estimate, exports
-8. Polish: PWA, iPad performance, accessibility, deploy
+5. Time-of-day lighting: a slider to preview the paint in morning, midday, evening and lamp light
+6. Clutter removal: tap or brush over clutter and an in-browser inpainting model fills in what's behind it
+7. Harmony suggestions, including a **Surprise me** button that picks a fresh palette that suits the furnishings on every tap
+8. Schemes, compare view, shopping list, paint estimate, exports, and a **Final room view**:
+   - a swipeable full-screen showcase of every painted photo of the room, with the colors listed and save as image
+   - automatic perspective straightening (upright verticals, level horizon, found from the room's straight edges),
+     fine-tuned with sliders or by dragging guide lines onto a door frame
+   - brightness and white-balance matching so all the photos look like one set
+9. Polish: PWA, iPad performance, accessibility, deploy
+10. Optional: a simple 3D box of the room, built from the paint-estimate dimensions, with your colors on the walls,
+    ceiling and trim
