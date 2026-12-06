@@ -44,11 +44,14 @@ src/
   projects/   IndexedDB storage via Dexie: rooms (projects) and photos
   photo/      upload, HEIC conversion, EXIF orientation, downscaling
   viewer/     zoom/pan canvas viewer and its transform math
-  color/      color math (sRGB, white balance; Lab/ΔE00 in milestone 2)
+  color/      color math: sRGB, white balance, Lab/LCh, CIEDE2000, LRV, eyedropper sampling
+  catalog/    Behr color list: loading, search, filters, nearest-color matching
+  colors/     the color picker panel (browse, match, saved)
   ml/         in-browser models (milestone 4+)
   workers/    image processing off the main thread
   ui/         theme, icons, shared components
-scripts/      Behr catalog builder (milestone 2)
+scripts/      Behr catalog builder (see scripts/README.md)
+public/data/  behr-colors.json, built by the script
 tests/        Vitest unit tests
 ```
 
@@ -67,10 +70,23 @@ Tap something white or neutral gray, use **Auto-correct** (gray-world), or **Ski
 correction is three per-channel gains applied in linear light, normalised so brightness doesn't
 change. It's stored per photo and can be toggled on and off or redone later.
 
+### Behr colors
+Tap **Colors** in a room to open the picker:
+- **Browse**: search by name or code, filter by color family, light/medium/dark and LRV range.
+  Retired colors are hidden unless you turn them on under **More filters** (or search their exact code).
+- Open a color to see its LRV, hex and family, plus a paint-card strip of lighter and darker Behr
+  colors in the same hue. **Find similar** sends it to Match.
+- **Match**: type any hex, or tap **Pick from photo** and tap the photo, to get the 5 closest Behr
+  colors ranked by CIEDE2000 (ΔE00), with a plain-language label.
+- **Saved**: favorites and recently viewed colors, shared by all rooms.
+
+Where the color data comes from and how it's checked: [scripts/README.md](scripts/README.md).
+On-screen colors are approximations; always check a real sample in your room's light.
+
 ## Roadmap
 
 1. ✅ Scaffold, photo input, viewer, storage, white balance
-2. Behr catalog and color tools
+2. ✅ Behr catalog and color tools
 3. Manual masks and realistic recoloring
 4. AI selection (SegFormer auto-suggest, SlimSAM tap-to-select)
 5. Clutter removal: tap or brush over clutter and an in-browser inpainting model fills in what's behind it

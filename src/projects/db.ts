@@ -44,15 +44,33 @@ export interface Photo {
   createdAt: number
 }
 
+/** A favourite Behr colour (shared by all rooms). */
+export interface FavoriteColor {
+  code: string
+  addedAt: number
+}
+
+/** A recently used Behr colour (shared by all rooms). */
+export interface RecentColor {
+  code: string
+  usedAt: number
+}
+
 export class PaintDB extends Dexie {
   projects!: EntityTable<Project, 'id'>
   photos!: EntityTable<Photo, 'id'>
+  favorites!: EntityTable<FavoriteColor, 'code'>
+  recents!: EntityTable<RecentColor, 'code'>
 
   constructor(name = 'paint-visualizer') {
     super(name)
     this.version(1).stores({
       projects: 'id, updatedAt',
       photos: 'id, projectId, [projectId+createdAt]',
+    })
+    this.version(2).stores({
+      favorites: 'code, addedAt',
+      recents: 'code, usedAt',
     })
   }
 }
