@@ -23,6 +23,10 @@ const MIN_AREA = 0.015
 /** Recent surprise wall colours per room, so the next ones are different (for this visit). */
 const recentSurprises = new Map<string, { codes: string[]; last?: Scheme }>()
 const RECENT = 20
+/** Surprises shown in each room this visit, so Back and Forward can return to them. */
+export interface SurpriseHistory { list: Palette[]; index: number }
+const surpriseHistory = new Map<string, SurpriseHistory>()
+const MAX_HISTORY = 40
 
 const round = (colors: { hex: string; weight: number }[]) => colors.map((c) => ({ hex: c.hex, weight: Math.round(c.weight * 1000) / 1000 }))
 
@@ -71,7 +75,9 @@ export function useHarmony(opts: {
 
   // ----- applying palettes -----
   const [appliedId, setAppliedId] = useState<string | null>(null)
-  const [surprise, setSurprise] = useState<Palette | null>(null)
+  const [history, setHistoryState] = useState<SurpriseHistory>(() => surpriseHistory.get(projectId) ?? { list: [], index: -1 })
+  const setHistory = useCallback((h: SurpriseHistory) => { surpriseHistory.set(projectId, h); setHistoryState(h) }, [projectId])
+  const surprise = history.list[history.index] ?? null
   const undoRef = useRef<{ id: string; code?: string }[] | null>(null)
   const [canUndo, setCanUndo] = useState(false)
   const surfacesRef = useRef(surfaces)
@@ -120,10 +126,23 @@ export function useHarmony(opts: {
     const p = surprisePalette(catalog, profile, Math.random, new Set([...recent.codes, ...(walls ? [walls] : [])]), recent.last)
     if (!p) return null
     recentSurprises.set(projectId, { codes: [...recent.codes, p.walls.code].slice(-RECENT), last: p.scheme })
-    setSurprise(p)
+    // A new surprise always goes at the end, so going back and then tapping Surprise me loses nothing.
+    const list = [...history.list, p].slice(-MAX_HISTORY)
+    setHistory({ list, index: list.length - 1 })
     apply(p)
     return p
-  }, [catalog, profile, projectId, apply])
+  }, [catalog, profile, projectId, apply, history, setHistory])
+
+  /** Go back (-1) or forward (+1) through this visit's surprises, putting that palette on the room. */
+  const stepSurprise = useCallback((dir: -1 | 1): Palette | null => {
+    const index = history.index + dir
+    const p = history.list[index]
+    if (!p) return null
+    setHistory({ list: history.list, index })
+    apply(p)
+    return p
+  }, [history, setHistory, apply])
+  const surpriseStep = { index: history.index, count: history.list.length }
 
   // ----- fixed elements -----
   const addFromMask = useCallback(async (mask: Uint8Array, label: string) => {
@@ -166,7 +185,7 @@ export function useHarmony(opts: {
 
   return {
     elements, profile, palettes, floorHex,
-    appliedId, surprise, canUndo, apply, undo, surpriseMe,
+    appliedId, surprise, surpriseStep, stepSurprise, canUndo, apply, undo, surpriseMe,
     addFromMask, addCloseUp, removeElement, removeSwatch,
     repicking, setRepicking, repickAt, fitOf,
   }
