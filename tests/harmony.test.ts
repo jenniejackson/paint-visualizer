@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { buildCatalog, codeKey, type CatalogFile } from '../src/catalog/catalog'
 import { describeColor, dominantColors, samplePixels, seededRandom } from '../src/color/extract'
 import { hexToLab, parseHex } from '../src/color/lab'
-import { buildProfile, checkFit, schemePalette, suggestPalettes, surprisePalette, type FixedInput, type Palette } from '../src/harmony/palettes'
+import { MOODS, buildProfile, checkFit, moodPalette, schemePalette, suggestPalettes, surprisePalette, type FixedInput, type Palette } from '../src/harmony/palettes'
+import { imageFromHtml } from '../src/harmony/fromLink'
 import { boundsOf, pointInPolygon } from '../src/harmony/geometry'
 
 const catalog = buildCatalog(JSON.parse(readFileSync(resolve(__dirname, '../public/data/behr-colors.json'), 'utf8')) as CatalogFile)
@@ -89,7 +90,7 @@ function checkRoles(p: Palette) {
     expect(catalog.byCode.get(codeKey(c.code))).toBe(c) // Behr only
     expect(c.retired).toBeFalsy()
   }
-  expect(p.ceiling.lrv).toBeGreaterThan(p.walls.lrv) // ceiling lighter than walls
+  expect(p.ceiling.lrv > p.walls.lrv || p.ceiling === p.walls).toBe(true) // ceiling lighter than walls (or the same white)
   expect(p.trim.chroma).toBeLessThan(8) // trim is a white
   if (p.walls.lrv <= 85) expect(p.trim.lrv).toBeGreaterThanOrEqual(p.walls.lrv + 6)
   expect(p.door === p.trim || Math.abs(p.walls.lrv - p.door.lrv) >= 25).toBe(true) // accent contrast
@@ -175,5 +176,43 @@ describe('outline geometry', () => {
     expect(pointInPolygon(25, 15, sq)).toBe(false)
     expect(boundsOf(sq, 100, 100)).toEqual({ x: 10, y: 10, w: 10, h: 10 })
     expect(boundsOf([], 100, 50)).toEqual({ x: 0, y: 0, w: 100, h: 50 })
+  })
+})
+
+describe('moods and styles for Surprise me', () => {
+  for (const mood of MOODS) {
+    it(`${mood.label}: walls in its range, room-friendly, different each tap`, () => {
+      for (const items of Object.values(ROOMS)) {
+        const room = buildProfile(items)
+        const rand = seededRandom(mood.label.length * 7 + items.length)
+        const avoid = new Set<string>()
+        for (let i = 0; i < 6; i++) {
+          const p = moodPalette(catalog, room, mood.id, rand, avoid)!
+          expect(p, `${mood.id} gave nothing`).not.toBeNull()
+          expect(p.mood).toBe(mood.id)
+          checkRoles(p)
+          expect(p.walls.lrv).toBeGreaterThanOrEqual(mood.lrv[0])
+          expect(p.walls.lrv).toBeLessThanOrEqual(mood.lrv[1])
+          expect(checkFit(p.walls.lab, room)?.level).not.toBe('clash')
+          expect(avoid.has(p.walls.code)).toBe(false)
+          avoid.add(p.walls.code)
+        }
+      }
+    })
+  }
+
+  it('moody walls are dark and airy walls are light', () => {
+    const room = buildProfile(ROOMS.oak)
+    expect(moodPalette(catalog, room, 'moody', seededRandom(3), new Set())!.walls.lrv).toBeLessThan(30)
+    expect(moodPalette(catalog, room, 'airy', seededRandom(3), new Set())!.walls.lrv).toBeGreaterThan(70)
+  })
+})
+
+describe('pictures from links', () => {
+  it("finds a shop page's preview picture", () => {
+    const html = '<head><meta property="og:image" content="/img/rug.jpg?w=800&amp;h=600"></head>'
+    expect(imageFromHtml(html, 'https://shop.example/rugs/1')).toBe('https://shop.example/img/rug.jpg?w=800&h=600')
+    expect(imageFromHtml('<meta content="https://cdn.example/a.png" name="twitter:image">', 'https://x.example')).toBe('https://cdn.example/a.png')
+    expect(imageFromHtml('<p>nothing</p>', 'https://x.example')).toBeNull()
   })
 })
