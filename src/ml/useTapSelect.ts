@@ -77,8 +77,9 @@ export function useTapSelect(opts: {
     running.current = true
     try {
       while (true) {
-        const pts = latest.current
+        // Wait for the photo to be ready *before* reading the taps: taps made meanwhile must count.
         if (preparing.current) await preparing.current
+        const pts = latest.current
         if (!pts.length) { setMask(null); break }
         setState('working')
         const r = await decodeSelect(key, pts)
