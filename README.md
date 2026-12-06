@@ -50,7 +50,7 @@ src/
   paint/      surfaces panel, tool dock, before/after controls
   catalog/    Behr color list: loading, search, filters, nearest-color matching
   colors/     the color picker panel (browse, match, saved)
-  ml/         in-browser models (Transformers.js in a worker): surface detection, trim, tap-to-select
+  ml/         in-browser models (Transformers.js in a worker): tap-to-select (detection only on the test page)
   schemes/    saved schemes, compare view, final room view, shopping list and paint estimate, saving images
   harmony/    color ideas: fixed-element colors, rule-based Behr palettes, Surprise me, works-with-your-room check
   cleanup/    clutter removal: inpainting model in a worker, crop/blend math, Clean up panel and dock
@@ -77,8 +77,7 @@ correction is three per-channel gains applied in linear light, normalised so bri
 change. It's stored per photo and can be toggled on and off or redone later.
 
 ### Color ideas (harmony)
-Tap **Ideas** in a room. "What stays in the room" lists the fixed elements: the floor and cabinets found by
-surface detection (added automatically), anything tapped in the photo with Select, and close-up photos (draw around
+Tap **Ideas** in a room. "What stays in the room" lists the fixed elements: anything tapped in the photo with Select, and close-up photos (draw around
 the item, or use the whole photo; only the colors and a tiny thumbnail are kept). Each gets 1 to 5 dominant colors
 (k-means in Lab on a small copy of the pixels) that can be removed or picked again from the photo.
 
@@ -113,35 +112,11 @@ Tap **Colors** in a room to open the picker:
 Where the color data comes from and how it's checked: [scripts/README.md](scripts/README.md).
 On-screen colors are approximations; always check a real sample in your room's light.
 
-### Finding surfaces automatically
-The first time a photo is opened (right after the white-balance step), the app looks for the
-**walls, ceiling, doors and trim**, plus the floor, windows and cabinets, and shows what it found
-in **Found in this photo**, each area tinted on the photo. Pick what each one is painted as (or
-**Don't paint**), then tap **Use these**; it's one undo step. **Not now** keeps them for later:
-**Paint → Review detected surfaces** brings them back, and **Detect again** re-runs it.
-
-- **Walls, ceiling, doors, floor, windows, cabinets:** two models work together (`src/ml/sharp.ts`):
-  - **Segment Anything 2.1 tiny** (`onnx-community/sam2.1-hiera-tiny-ONNX`) outlines everything in the
-    photo, prompted with a grid of points (coarse to fine, skipping points already inside an outline);
-  - **SegFormer-B5** trained on ADE20K (`Xenova/segformer-b5-finetuned-ade-640-640`) names each outlined
-    piece by its average guess;
-  - patterned pieces (tile, wood) and small off-color pieces aren't suggested as paint; the wall seen in a
-    mirror counts as wall; a small "wall" patch low in the photo (a floor seen through glass) doesn't.
-  - **Tap to fix:** while reviewing, tap any area of the photo and pick what it is (Walls, Ceiling, Trim,
-    Doors, Cabinets, Floor, Windows, or None of these). Expect one to three small areas per photo to need
-    this, mostly around glass, mirrors and shiny floors.
-  - If outlining can't run on a device, the naming model's own edges are used, cleaned up as before
-    (edge-aware smoothing, straightened lines, tile left out: `analyze.ts`).
-- **Trim:** ADE20K has no "trim" class, so it's found from where trim usually is and how it looks:
-  thin bands where walls meet the floor (baseboards), doors and windows (casings) and the ceiling
-  (crown), keeping pixels that differ in color from both sides and match the most common such
-  color. It works when trim contrasts with the walls (e.g. white trim, beige walls). It can't
-  separate trim painted the same color as the walls, it can miss casings that the model counted as
-  part of a door, and it can pick up a thin strip of something else along those edges. Check it,
-  then fix it with **Select** (below), the brush or the eraser.
-- The first run downloads the models once (about 260 MB with WebGPU, about 165 MB without), then
-  they're kept in the browser's cache. Detection takes roughly 10 to 30 seconds a photo with WebGPU. It uses WebGPU where available (iPadOS 26 / Safari 26 and newer,
-  recent Chrome) and falls back to WebAssembly, which is slower.
+### Automatic surface detection (removed from the app)
+The app used to look for walls, ceiling, doors and trim automatically the first time a photo was
+opened. It was removed: surfaces are marked with **Select**, the brush and **Shape** instead, and
+the large detection models are no longer downloaded. Areas it had already added stay painted. The
+engine (`src/ml/analyze.ts`, `sharp.ts`, `ml.worker.ts`) is still used by the test page below.
 
 ### Detection test page (experimental)
 `lab.html` compares today's detection with an experimental one on any photo already in the app:

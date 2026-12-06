@@ -7,7 +7,6 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import type { Catalog } from '../catalog/catalog'
 import type { FixedElement, Photo, Surface } from '../projects/db'
 import { repo } from '../projects/repo'
-import type { DetectedMask } from '../paint/useDetection'
 import type { PhotoImage } from '../photo/usePhotoImage'
 import { sampleAverage } from '../color/sample'
 import { rgbToHex } from '../color/lab'
@@ -15,10 +14,6 @@ import { buildProfile, checkFit, moodPalette, suggestPalettes, surprisePalette, 
 import { colorsInMask } from './sample'
 import type { CloseUpResult } from './CloseUpDialog'
 
-/** Detected regions that are fixed elements (not painted), and their names. */
-const FIXED_REGIONS = [['floor', 'Floor'], ['cabinets', 'Cabinets']] as const
-/** Ignore detected regions smaller than this share of the photo. */
-const MIN_AREA = 0.015
 
 /** Recent surprise wall colours per room, so the next ones are different (for this visit). */
 const recentSurprises = new Map<string, { codes: string[]; last?: Scheme }>()
@@ -46,27 +41,10 @@ export function useHarmony(opts: {
   image: PhotoImage | null
   catalog: Catalog | null
   surfaces: Surface[]
-  detected: DetectedMask[] | null
-  /** The ideas panel is open (detected elements are only read then). */
-  active: boolean
 }) {
-  const { projectId, photo, image, catalog, surfaces, detected, active } = opts
+  const { projectId, photo, image, catalog, surfaces } = opts
   const all = useLiveQuery(() => repo.listFixed(projectId), [projectId])
   const elements = useMemo(() => (all ?? []).filter((e) => !e.hidden), [all])
-
-  // The floor and cabinets found by detection become fixed elements the first time ideas are opened.
-  const adding = useRef(new Set<string>())
-  useEffect(() => {
-    if (!active || !all || !detected || !image) return
-    for (const [kind, label] of FIXED_REGIONS) {
-      const key = `${photo.id}:${kind}`
-      const m = detected.find((d) => d.kind === kind)
-      if (!m || m.area < MIN_AREA || adding.current.has(key) || all.some((e) => e.photoId === photo.id && e.regionKind === kind)) continue
-      adding.current.add(key)
-      const colors = colorsInMask(image.display, image.base.width, image.base.height, m.data)
-      if (colors.length) void repo.addFixed({ projectId, label, source: 'detected', photoId: photo.id, regionKind: kind, colors: round(colors) })
-    }
-  }, [active, all, detected, image, photo.id, projectId])
 
   const profile: RoomProfile = useMemo(() => buildProfile(elements.map((e) => ({ label: e.label, colors: e.colors }))), [elements])
   const palettes = useMemo(() => (catalog ? suggestPalettes(catalog, profile) : []), [catalog, profile])

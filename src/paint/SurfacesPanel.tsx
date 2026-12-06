@@ -9,7 +9,7 @@ import type { Catalog } from '../catalog/catalog'
 import { colorOf } from './surfaceColor'
 import { SHEENS, SHEEN_LABELS, type Sheen } from '../color/recolor'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
-import { IconClose, IconEye, IconEyeOff, IconPlus, IconSparkle } from '../ui/icons'
+import { IconClose, IconEye, IconEyeOff, IconPlus } from '../ui/icons'
 
 interface Props {
   surfaces: Surface[]
@@ -23,11 +23,10 @@ interface Props {
   onDelete: (id: string) => void
   onAdd: (name: string) => void
   onClose: () => void
-  detect: { label: string; running: boolean; onClick: () => void }
 }
 
 export function SurfacesPanel(props: Props) {
-  const { surfaces, activeId, hasArea, onActivate, onClose, onAdd, detect } = props
+  const { surfaces, activeId, hasArea, onActivate, onClose, onAdd } = props
   const [newName, setNewName] = useState('')
   const add = () => {
     if (!newName.trim()) return
@@ -54,9 +53,6 @@ export function SurfacesPanel(props: Props) {
             Marked but not painted yet: {listText(needsColor)}. Tap one and choose a color to see it on the photo.
           </p>
         )}
-        <button type="button" className="btn detect-btn" disabled={detect.running} onClick={detect.onClick}>
-          <IconSparkle width={20} height={20} /> {detect.running ? 'Detecting surfaces…' : detect.label}
-        </button>
         <ul className="surfaces" aria-label="Surfaces">
           {surfaces.map((s) => (
             <SurfaceRow key={s.id} {...props} surface={s} active={s.id === activeId} painted={hasArea(s.id)} onActivate={onActivate} />
