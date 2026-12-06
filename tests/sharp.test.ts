@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { classProbability, components, groupProbabilities, MIRROR_CLASS } from '../src/ml/analyze'
-import { analyzeSharp, composePieces, keepCandidate, pointGrid, stabilityScore, type SamCandidate } from '../src/ml/sharp'
+import { analyzeSharp, coarseToFine, composePieces, Coverage, keepCandidate, pointGrid, stabilityScore, type SamCandidate } from '../src/ml/sharp'
 import { resizeFloat } from '../src/mask/refine'
 import { H, image, kind, logits, W, type K } from './fixtures/bathroom'
 
@@ -33,6 +33,7 @@ function candidates(): SamCandidate[] {
   out.push(cand((x, y) => kind(x, y) === 'mirror' || kind(x, y) === 'frame', 0.9))
   // A few single tiles.
   for (let t = 0; t < 6; t++) out.push(cand((x, y) => x >= 510 + t * 34 && x < 542 + t * 34 && y >= 150 && y < 216))
+  out.push(cand((x, y) => x >= 580 && x < 780 && y >= 650 && y < 760))
   // Too big: walls and ceiling together (smaller masks should win over it).
   out.push(cand((x, y) => kind(x, y) === 'wall' || kind(x, y) === 'ceiling', 0.8))
   // Junk the filters should drop: unsure, and unstable.
@@ -48,7 +49,11 @@ function run() {
   const lg = logits(lw, lh)
   const probs = groupProbabilities(lg, 150, lw * lh).map((p) => resizeFloat(p, lw, lh, W, H))
   const mirror = resizeFloat(classProbability(lg, 150, lw * lh, MIRROR_CLASS), lw, lh, W, H)
-  return analyzeSharp({ probs, mirror, mid: image(), mw: W, mh: H, width: W, height: H, candidates: candidates() })
+  // The model calls a patch of the floor "wall" (as with a shower floor seen through glass).
+  for (let y = 650; y < 760; y++) for (let x = 580; x < 780; x++) { const i = y * W + x; probs.forEach((p, g) => { p[i] = g === 0 ? 1 : 0 }) }
+  const mid = image()
+  for (let y = 640; y < 768; y++) for (let x = 560; x < 800; x++) mid.set([220, 210, 194, 255], (y * W + x) * 4) // and it's wall-coloured
+  return analyzeSharp({ probs, mirror, mid, mw: W, mh: H, width: W, height: H, candidates: candidates() })
 }
 
 describe('Segment Anything pieces named by SegFormer', () => {
@@ -59,6 +64,20 @@ describe('Segment Anything pieces named by SegFormer', () => {
     expect(keepCandidate(cand((x) => x < 500))).toBe(true)
     expect(keepCandidate(cand((x) => x < 500, 0.3))).toBe(false)
     expect(keepCandidate(cand(() => true))).toBe(false)
+  })
+
+  it('asks coarse points first and skips points well inside an outline', () => {
+    const pts = coarseToFine(8)
+    expect(pts).toHaveLength(64)
+    expect(pts.slice(0, 4)).toEqual([[1 / 16, 1 / 16], [9 / 16, 1 / 16], [1 / 16, 9 / 16], [9 / 16, 9 / 16]])
+    const cov = new Coverage()
+    cov.mark(cand((x, y) => x < 400 && y < 300))
+    expect(cov.covers(0.2, 0.2)).toBe(true)
+    expect(cov.covers(0.385, 0.2)).toBe(false) // near the outline's edge: still asked
+    expect(cov.covers(0.8, 0.8)).toBe(false)
+    const huge = new Coverage()
+    huge.mark(cand((x) => x < 700)) // over 40% of the photo: may be two things merged
+    expect(huge.covers(0.2, 0.2)).toBe(false)
   })
 
   it('lets smaller masks win where masks overlap', () => {
@@ -88,6 +107,10 @@ describe('Segment Anything pieces named by SegFormer', () => {
   it('paints the wall seen in the mirror, not the reflected shower', () => {
     expect(covers('walls', (x, y) => kind(x, y) === 'mirror' && x < 236)).toBeGreaterThan(0.9)
     expect(covers('walls', (x, y) => kind(x, y) === 'mirror' && x > 244)).toBeLessThan(0.02)
+  })
+
+  it('doesn\'t call a low patch of floor "wall"', () => {
+    expect(covers('walls', (x, y) => x >= 600 && x < 760 && y >= 670 && y < 740)).toBeLessThan(0.05)
   })
 
   it('suggests no door or trim on the shower', () => {

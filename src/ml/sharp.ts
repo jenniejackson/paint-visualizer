@@ -51,6 +51,43 @@ export function stabilityScore(logits: ArrayLike<number>, offset = 1): number {
   return lo ? hi / lo : 0
 }
 
+/**
+ * The grid's points, coarse to fine: every 4th row and column first, then every
+ * 2nd, then the rest. With `Coverage`, later points that fall well inside an
+ * outline already found can be skipped, which saves most of the decoding.
+ */
+export function coarseToFine(n: number): [number, number][] {
+  const level = (i: number) => (i % 4 === 0 ? 0 : i % 2 === 0 ? 1 : 2)
+  return pointGrid(n)
+    .map((p, k) => ({ p, l: Math.max(level(k % n), level(Math.floor(k / n))), k }))
+    .sort((a, b) => a.l - b.l || a.k - b.k)
+    .map((e) => e.p)
+}
+
+/** Which parts of the photo are already well inside a confident outline (on a coarse 64 × 64 grid). */
+export class Coverage {
+  readonly cells = new Uint8Array(64 * 64)
+  /** Marks a kept outline's interior. Huge outlines (over 40% of the photo) don't count: they may be two things merged. */
+  mark(c: SamCandidate) {
+    const s = c.size, inside = new Uint8Array(64 * 64)
+    let area = 0
+    for (let i = 0; i < c.logits.length; i++) if (c.logits[i] > 0) area++
+    if (area > c.logits.length * 0.4) return
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+      const sx = Math.min(s - 1, Math.floor(((x + 0.5) / 64) * s)), sy = Math.min(s - 1, Math.floor(((y + 0.5) / 64) * s))
+      inside[y * 64 + x] = c.logits[sy * s + sx] > 0 ? 1 : 0
+    }
+    // Only cells whose neighbours are inside too: points near an edge still get their own outline.
+    for (let y = 1; y < 63; y++) for (let x = 1; x < 63; x++) {
+      const i = y * 64 + x
+      if (inside[i] && inside[i - 1] && inside[i + 1] && inside[i - 64] && inside[i + 64]) this.cells[i] = 1
+    }
+  }
+  covers(fx: number, fy: number): boolean {
+    return this.cells[Math.min(63, Math.floor(fy * 64)) * 64 + Math.min(63, Math.floor(fx * 64))] === 1
+  }
+}
+
 export const MIN_SCORE = 0.7
 export const MIN_STABILITY = 0.85
 
@@ -202,7 +239,8 @@ export function analyzeSharp(input: SharpInput): AnalyzeResult & { pieces: numbe
     if (k < 0 || !colours[k].length) continue
     if (nearest(pieceLab(p), PAINT_TOL * 1.5) < 0 && size[p] < groupArea[k] * 0.1) name[p] = G.other
   }
-  // 3. Reflections: smooth pieces well inside a mirror (not its frame), the colour of the walls or ceiling.
+  // 3. Reflections: smooth pieces well inside a mirror (not its frame), the colour of the walls.
+  //    (Only walls: a reflected wall is often as pale as the ceiling, and a mirror rarely shows much ceiling.)
   const outside = new Uint8Array(n)
   for (let i = 0; i < n; i++) outside[i] = mirror[i] > 0.35 ? 0 : 1
   const fromEdge = distanceFrom(outside, mw, mh)
@@ -211,8 +249,8 @@ export function analyzeSharp(input: SharpInput): AnalyzeResult & { pieces: numbe
   for (let i = 0; i < n; i++) if (pieces[i] >= 0 && fromEdge[i] > band) deep[pieces[i]]++
   for (let p = 0; p < count; p++) {
     if (size[p] < n * MIN_PIECE || deep[p] / size[p] < 0.6 || edge[p] / size[p] > MAX_PAINT_EDGES) continue
-    const g = nearest(pieceLab(p), PAINT_TOL * 1.3)
-    if (g >= 0) name[p] = g
+    const c = pieceLab(p)
+    if (colours[0].some((ref) => Math.hypot((c[0] - ref[0]) / 2, c[1] - ref[1], c[2] - ref[2]) < PAINT_TOL * 1.5)) name[p] = G.walls
   }
   for (let i = 0; i < n; i++) {
     const p = pieces[i]
@@ -221,6 +259,14 @@ export function analyzeSharp(input: SharpInput): AnalyzeResult & { pieces: numbe
     if (k >= 0 && colours[k].length && nearest([L[i], A[i], B[i]], PAINT_TOL * 1.5) !== labels[i]) labels[i] = G.other
   }
 
+  // Walls rise from the floor to the ceiling: a small patch called "wall" that stays in the lower part
+  // of the photo is something else (e.g. a shower floor seen through glass).
+  components(mw, mh, (i) => labels[i] === G.walls, (pix, c) => {
+    if (c >= n * 0.03) return
+    let top = mh
+    for (let k = 0; k < c; k++) top = Math.min(top, (pix[k] / mw) | 0)
+    if (top > mh * 0.55) for (let k = 0; k < c; k++) labels[pix[k]] = G.other
+  })
   // Specks of door, window or cabinet (bits of a mixed piece) aren't worth suggesting.
   for (const g of [G.door, G.window, G.cabinets]) {
     components(mw, mh, (i) => labels[i] === g, (pix, c) => {

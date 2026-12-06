@@ -210,3 +210,25 @@ describe('grouped undo', () => {
     expect(b.data[5]).toBe(9)
   })
 })
+
+describe('trim shape', () => {
+  it('keeps a thin baseboard but not a pale patch of floor', () => {
+    const w = 200, h = 150, n = w * h
+    const rgba = new Uint8ClampedArray(n * 4), labels = new Uint8Array(n)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x
+      let c = [196, 176, 146] // wall
+      labels[i] = G.walls
+      if (y >= 94 && y < 100) c = [246, 246, 244] // baseboard
+      if (y >= 100) { c = [118, 80, 50]; labels[i] = G.floor }
+      if (y >= 88 && y < 112 && x >= 20 && x < 80) c = [246, 246, 244] // a pale towel hanging down the wall onto the floor
+      rgba.set([...c, 255], i * 4)
+    }
+    const t = detectTrim(labels, rgba, w, h)
+    expect(t.found).toBe(true)
+    if (!t.found) return
+    expect(t.mask[96 * w + 150]).toBe(1)
+    expect(t.mask[97 * w + 50]).toBe(0)
+    expect(t.mask[103 * w + 50]).toBe(0)
+  })
+})
