@@ -85,3 +85,21 @@ describe('nearest colour by ΔE00', () => {
     }
   })
 })
+
+describe('undertone filter', () => {
+  it('labels every colour and filters by warm / cool / neutral', () => {
+    expect(catalog.colors.every((c) => c.undertone.label.length > 0)).toBe(true)
+    const warm = filterColors(catalog, { ...DEFAULT_FILTERS, temperatures: ['warm'] })
+    const cool = filterColors(catalog, { ...DEFAULT_FILTERS, temperatures: ['cool'] })
+    const neutral = filterColors(catalog, { ...DEFAULT_FILTERS, temperatures: ['neutral'] })
+    expect(warm.every((c) => c.undertone.temperature === 'warm')).toBe(true)
+    expect(cool.every((c) => c.undertone.temperature === 'cool')).toBe(true)
+    expect(warm.length + cool.length + neutral.length).toBe(filterColors(catalog, DEFAULT_FILTERS).length)
+    const both = filterColors(catalog, { ...DEFAULT_FILTERS, temperatures: ['warm', 'cool'] })
+    expect(both.length).toBe(warm.length + cool.length)
+    // Warm grays and cool grays both exist in Behr's grays.
+    const grays = (t: 'warm' | 'cool') => filterColors(catalog, { ...DEFAULT_FILTERS, family: 'Gray', temperatures: [t] }).length
+    expect(grays('warm')).toBeGreaterThan(10)
+    expect(grays('cool')).toBeGreaterThan(10)
+  })
+})

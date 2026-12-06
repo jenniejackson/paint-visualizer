@@ -66,10 +66,11 @@
 .family-dot { width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12); }
 .family[aria-pressed='true'] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); font-weight: 600; }
 
-.filter-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.filter-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.result-actions { display: flex; gap: 4px; }
 .segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface-2); }
 .segmented button {
-  min-height: 40px; padding: 0 14px; border: 0; border-right: 1px solid var(--border); background: transparent;
+  min-height: 40px; padding: 0 12px; border: 0; border-right: 1px solid var(--border); background: transparent;
   color: var(--text); font: inherit; font-size: 0.9rem; cursor: pointer; touch-action: manipulation;
 }
 .segmented button:last-child { border-right: 0; }
@@ -99,10 +100,25 @@
 .chip.selected { box-shadow: 0 0 0 2px var(--text); }
 .chip-swatch { position: relative; display: block; height: 64px; box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.08); }
 .chip-fav { position: absolute; right: 5px; top: 3px; font-size: 0.8rem; color: #fff; text-shadow: 0 0 3px rgb(0 0 0 / 0.6); }
-.chip-label { display: grid; padding: 6px 8px 7px; min-height: 48px; align-content: start; }
+.chip-label { display: grid; padding: 6px 8px 7px; min-height: 62px; align-content: start; }
 .chip-name { font-size: 0.8rem; font-weight: 600; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .chip-code { font-size: 0.72rem; color: var(--muted); font-variant-numeric: tabular-nums; letter-spacing: 0.01em; margin-top: 1px; }
 .chip-retired { font-style: italic; }
+.chip-undertone { display: flex; align-items: baseline; gap: 5px; margin-top: 3px; font-size: 0.72rem; line-height: 1.25; color: var(--muted); }
+.chip-undertone .temp-dot { transform: translateY(1px); }
+
+/* Undertone temperature marker: a small half-filled dot, so it never reads as a paint swatch. */
+.temp-dot { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--muted); }
+.temp-dot.warm { border-color: #b5672e; background: linear-gradient(90deg, #b5672e 50%, transparent 50%); }
+.temp-dot.cool { border-color: #4a6f9a; background: linear-gradient(90deg, #4a6f9a 50%, transparent 50%); }
+@media (prefers-color-scheme: dark) {
+  .temp-dot.warm { border-color: #e0995f; background: linear-gradient(90deg, #e0995f 50%, transparent 50%); }
+  .temp-dot.cool { border-color: #8db0d9; background: linear-gradient(90deg, #8db0d9 50%, transparent 50%); }
+}
+.segmented .temp-dot { margin-right: 6px; vertical-align: 1px; }
+.segmented button[aria-pressed='true'] .temp-dot { border-color: currentColor; background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+.facts .wide { grid-column: 1 / -1; }
+.facts .wide dd { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .show-more { justify-self: center; margin-top: 4px; }
 
 /* Detail: a paint-card strip beside the facts */
@@ -139,6 +155,7 @@
 .facts abbr { text-decoration: none; font-weight: 400; color: var(--muted); }
 .retired-note { font-size: 0.85rem; color: var(--muted); padding: 8px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); }
 .detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.detail-actions .btn { white-space: nowrap; padding: 0 14px; }
 .btn.fav.on { color: var(--text); border-color: var(--text); }
 .btn.fav.on svg { color: #c9971f; }
 
@@ -183,6 +200,7 @@
 @media (min-width: 900px) {
   .work-area { flex-direction: row; }
   .color-panel { height: auto; min-height: 0; width: 380px; border-top: 0; border-left: 1px solid var(--border); }
+  .color-panel .segmented button { padding: 0 10px; font-size: 0.85rem; }
 }
 @media (min-width: 1280px) {
   .color-panel { width: 440px; }
