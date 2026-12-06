@@ -7,7 +7,7 @@ import type { CatalogColor } from '../catalog/catalog'
 import type { FixedElement } from '../projects/db'
 import { describeColor } from '../color/extract'
 import { hexToLab } from '../color/lab'
-import { IconClose, IconDice, IconPhoto, IconPlus, IconWand } from '../ui/icons'
+import { IconBack, IconClose, IconDice, IconForward, IconPhoto, IconPlus, IconWand } from '../ui/icons'
 import { useObjectUrl } from '../ui/useObjectUrl'
 import { RoomSketch } from './RoomSketch'
 import { SCHEME_TITLES, type Palette } from './palettes'
@@ -33,6 +33,9 @@ interface Props {
   onUndo: () => void
   onApply: (p: Palette) => void
   onSurprise: () => void
+  /** Position in this visit's surprises (index -1 when none yet). */
+  surpriseStep: { index: number; count: number }
+  onSurpriseStep: (dir: -1 | 1) => void
   floorHex?: string
   /** Picking a fixed element from the room photo with Select. */
   adding: { label: string } | null
@@ -64,9 +67,23 @@ export function HarmonyPanel(p: Props) {
       </div>
       <div className="panel-body">
         <div className="surprise">
-          <button type="button" className="btn btn-primary surprise-btn" disabled={!p.ready} onClick={p.onSurprise}>
-            <IconDice /> Surprise me
-          </button>
+          <div className="surprise-row">
+            {p.surpriseStep.count > 1 && (
+              <button type="button" className="btn surprise-step" aria-label="Back to the previous surprise" title="Previous surprise"
+                disabled={p.surpriseStep.index <= 0} onClick={() => p.onSurpriseStep(-1)}>
+                <IconBack /> Back
+              </button>
+            )}
+            <button type="button" className="btn btn-primary surprise-btn" disabled={!p.ready} onClick={p.onSurprise}>
+              <IconDice /> Surprise me
+            </button>
+            {p.surpriseStep.count > 1 && (
+              <button type="button" className="btn surprise-step" aria-label="Forward to the next surprise" title="Next surprise"
+                disabled={p.surpriseStep.index >= p.surpriseStep.count - 1} onClick={() => p.onSurpriseStep(1)}>
+                <IconForward />
+              </button>
+            )}
+          </div>
           <p className="surprise-note">
             {p.elements.length
               ? 'A new palette for walls, trim, ceiling and door each tap, chosen to suit your room.'
@@ -74,7 +91,7 @@ export function HarmonyPanel(p: Props) {
           </p>
           {p.surprise && (
             <PaletteCard palette={p.surprise} floorHex={p.floorHex} applied={p.appliedId === p.surprise.id} onApply={p.onApply}
-              canUndo={p.canUndo && p.appliedId === p.surprise.id} onUndo={p.onUndo} label="Your surprise" />
+              canUndo={p.canUndo && p.appliedId === p.surprise.id} onUndo={p.onUndo} label={p.surpriseStep.count > 1 ? `Surprise ${p.surpriseStep.index + 1} of ${p.surpriseStep.count}` : 'Your surprise'} />
           )}
         </div>
 

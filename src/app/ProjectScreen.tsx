@@ -276,8 +276,9 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
     const t = setTimeout(() => setSurpriseHint(null), 3500)
     return () => clearTimeout(t)
   }, [surpriseHint])
-  const surpriseMe = () => {
-    const p = harmony.surpriseMe()
+  const surpriseMe = () => showSurprise(harmony.surpriseMe())
+  const stepSurprise = (dir: -1 | 1) => showSurprise(harmony.stepSurprise(dir))
+  const showSurprise = (p: ReturnType<typeof harmony.surpriseMe>) => {
     if (!p) return
     const walls = surfaces.find((s) => s.kind === 'walls')
     setSurpriseHint(walls && paint && !paint.hasArea(walls.id)
@@ -784,6 +785,12 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           )}
           {image && !wbOpen && !cleaning && (
             <div className="stage-controls">
+              {harmony.surpriseStep.count > 1 && (
+                <button type="button" className="stage-btn surprise-back" disabled={harmony.surpriseStep.index <= 0}
+                  aria-label="Back to the previous surprise" title="Previous surprise" onClick={() => stepSurprise(-1)}>
+                  <IconBack width={18} height={18} /> Back
+                </button>
+              )}
               <button type="button" className="stage-btn surprise-stage-btn" disabled={!catalog} onClick={surpriseMe}
                 title="Try a new palette chosen to suit your room">
                 <IconDice width={18} height={18} /> Surprise me
@@ -855,6 +862,8 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           onUndo={harmony.undo}
           onApply={harmony.apply}
           onSurprise={surpriseMe}
+          surpriseStep={harmony.surpriseStep}
+          onSurpriseStep={stepSurprise}
           floorHex={harmony.floorHex}
           adding={ideasAdding}
           onStartAdd={() => { harmony.setRepicking(null); setIdeasAdding({ label: 'Sofa' }) }}
