@@ -1,9 +1,16 @@
 import { useRoute } from './router'
 import { HomeScreen } from './HomeScreen'
 import { ProjectScreen } from './ProjectScreen'
+import { UpdateBanner } from './UpdateBanner'
 
 export function App() {
   const route = useRoute()
-  if (route.name === 'project') return <ProjectScreen key={route.projectId} projectId={route.projectId} photoId={route.photoId} />
-  return <HomeScreen />
+  return (
+    <>
+      {route.name === 'project'
+        ? <ProjectScreen key={route.projectId} projectId={route.projectId} photoId={route.photoId} />
+        : <HomeScreen />}
+      <UpdateBanner />
+    </>
+  )
 }

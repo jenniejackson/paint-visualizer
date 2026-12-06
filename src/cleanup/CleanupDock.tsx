@@ -5,12 +5,13 @@
 import type { CSSProperties } from 'react'
 import { IconBrush, IconEraser, IconHand, IconRedo, IconUndo, IconWand } from '../ui/icons'
 import { MAX_BRUSH, MIN_BRUSH } from '../paint/ToolDock'
+import { TAP, ZOOM_HOW } from '../ui/pointer'
 
 export type CleanupTool = 'select' | 'brush' | 'erase' | 'move'
 
 const TOOLS: { id: CleanupTool; label: string; Icon: typeof IconBrush }[] = [
   { id: 'move', label: 'Move', Icon: IconHand },
-  { id: 'select', label: 'Tap', Icon: IconWand },
+  { id: 'select', label: TAP, Icon: IconWand },
   { id: 'brush', label: 'Brush', Icon: IconBrush },
   { id: 'erase', label: 'Eraser', Icon: IconEraser },
 ]
@@ -39,8 +40,8 @@ interface Props {
 
 export function CleanupDock(p: Props) {
   const note = p.tool === 'select'
-    ? p.selectStatus ?? (p.points ? 'Touch up the outline with Brush or Eraser' : 'Tap a thing to outline it')
-    : p.tool === 'move' ? 'Drag to move, pinch to zoom'
+    ? p.selectStatus ?? (p.points ? 'Touch up the outline with Brush or Eraser' : `${TAP} a thing to outline it`)
+    : p.tool === 'move' ? `Drag to move, ${ZOOM_HOW}`
     : p.tool === 'erase' ? 'Brush over marks to take them back'
     : 'Brush to add to the marks, e.g. a shadow'
   return (

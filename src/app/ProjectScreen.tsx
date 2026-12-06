@@ -8,8 +8,9 @@ import { Viewer, type HandleDrag, type PointerTool, type ViewerHandle } from '..
 import type { Point } from '../viewer/transform'
 import { gainsFromSample, grayWorldGains } from '../color/whiteBalance'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { ShortcutsDialog } from './ShortcutsDialog'
 import { PhotoTip } from '../ui/PhotoTip'
-import { IconBack, IconBookmark, IconBroom, IconDice, IconDrop, IconFit, IconMinus, IconPalette, IconPlus, IconRoller, IconRotate, IconSwatches, IconTrash } from '../ui/icons'
+import { IconBack, IconBookmark, IconBroom, IconDice, IconDrop, IconFit, IconKeyboard, IconMinus, IconPalette, IconPlus, IconRoller, IconRotate, IconSwatches, IconTrash } from '../ui/icons'
 import { ColorPanel, type ColorTab } from '../colors/ColorPanel'
 import { sampleAverage } from '../color/sample'
 import { rgbToHex } from '../color/lab'
@@ -44,6 +45,7 @@ import { FinalView } from '../schemes/FinalView'
 import { ShoppingList } from '../schemes/ShoppingList'
 import type { Scheme } from '../projects/db'
 import { schemeMatches } from '../projects/repo'
+import { TAP } from '../ui/pointer'
 
 export function ProjectScreen({ projectId, photoId }: { projectId: string; photoId?: string }) {
   const project = useLiveQuery(() => db.projects.get(projectId), [projectId], null)
@@ -159,6 +161,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
   const wbOpen = wbOpenState ?? wbStepPending
   const [wbMessage, setWbMessage] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [shortcuts, setShortcuts] = useState(false)
   const [panelState, setPanel] = useState<PanelKind>(workspaceUi.panel)
   // The white-balance step (e.g. for a new photo) takes the space while it's open.
   const panel = wbOpen ? null : panelState
@@ -533,6 +536,8 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
   // Keyboard shortcuts (desktop).
   const panelRef = useRef(panel)
   panelRef.current = panel
+  const closePanelRef = useRef(() => openPanel(null))
+  closePanelRef.current = () => openPanel(null)
   const cleanupRef = useRef(cleanup)
   cleanupRef.current = cleanup
   const hasPaint = !!paint?.hasPaint
@@ -541,9 +546,14 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       if (isTyping(e.target) || document.querySelector('dialog[open], .overlay-screen')) return
       const mod = e.metaKey || e.ctrlKey
       const k = e.key.toLowerCase()
+      if (e.key === '?' && !mod) { e.preventDefault(); setShortcuts(true); return }
+      // Esc with nothing to cancel closes the side panel (after any panel, e.g. a color's
+      // details, has had its turn with the key).
+      const closePanel = () => setTimeout(() => { if (!e.defaultPrevented && panelRef.current) closePanelRef.current() }, 0)
       // Undo for removals is in the Clean up panel; don't undo painting unseen.
       if (panelRef.current === 'cleanup') {
         if (e.key === 'Escape' && select.points.length) { e.preventDefault(); clearSelection() }
+        else if (e.key === 'Escape') closePanel()
         else if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) cleanupRef.current.redoMark(); else cleanupRef.current.undoMark() }
         return
       }
@@ -557,6 +567,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       if (mod || e.altKey) return
       if (e.key === '\\' && hasPaint) { setHoldBefore(true); return }
       if (k === 'c' && hasPaint && !e.repeat) { setCompare((c) => !c); return }
+      if (e.key === 'Escape' && !(shaping && shape.length) && !(selectingTool && select.points.length)) { closePanel(); return }
       if (!editing) return
       if (k === 'v') setTool('move')
       else if (k === 's') setTool('select')
@@ -611,6 +622,9 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
             <IconRotate />
             {rotation !== 0 && <span className="rotation-angle">{rotation}°</span>}
           </button>
+          <button type="button" className="icon-btn mouse-only" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onClick={() => setShortcuts(true)}>
+            <IconKeyboard />
+          </button>
         </div>
         <div className="toolgroup">
           {wbApplied && !wbOpen && (
@@ -624,8 +638,8 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
             </label>
           )}
           {!wbOpen && (
-            <button type="button" className="btn" onClick={() => { setWbMessage(null); openPanel(null); setWbOpen(true) }}>
-              <IconDrop /> White balance
+            <button type="button" className="btn" title="White balance" onClick={() => { setWbMessage(null); openPanel(null); setWbOpen(true) }}>
+              <IconDrop /> <span className="narrow-hide">White balance</span>
             </button>
           )}
           <button type="button" className={panel === 'paint' ? 'btn btn-primary' : 'btn'} aria-pressed={panel === 'paint'}
@@ -688,10 +702,10 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
         {!image && !error && <div className="stage-status" role="status">Loading photo…</div>}
         {error && <div className="stage-status error" role="alert">{error}</div>}
         {paint?.error && <div className="stage-status error" role="alert">{paint.error}</div>}
-        {picking && <div className="stage-hint" role="status">Tap the photo to pick a color</div>}
+        {picking && <div className="stage-hint" role="status">{TAP} the photo to pick a color</div>}
         {pencilHint && !gestureHint && <div className="stage-hint" role="status">Apple Pencil paints; fingers move the photo</div>}
         {gestureHint && <div className="stage-hint" role="status">{gestureHint}</div>}
-        {ideasRepicking && <div className="stage-hint" role="status">Tap the photo to pick the color again</div>}
+        {ideasRepicking && <div className="stage-hint" role="status">{TAP} the photo to pick the color again</div>}
         {surpriseHint && !gestureHint && <div className="stage-hint surprise-hint" role="status">{surpriseHint}</div>}
       </div>
       {/* Tool bars sit below the photo, never over it, so every part of the photo can be edited. */}
@@ -916,6 +930,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
         document.body,
       )}
 
+      <ShortcutsDialog open={shortcuts} onClose={() => setShortcuts(false)} />
       <ConfirmDialog
         open={confirmDelete}
         title="Delete this photo?"

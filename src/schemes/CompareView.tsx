@@ -11,6 +11,7 @@ import { currentChoices, freeCanvas, layersFor, OffscreenPhoto, schemeChoices, t
 import { SyncedPanes } from './SyncedPanes'
 import { fileName, gridImage, saveCanvas, type LegendItem } from './exportImage'
 import { useObjectUrl } from '../ui/useObjectUrl'
+import { MOUSE } from '../ui/pointer'
 
 const NOW = 'now'
 const MAX = 4
@@ -197,7 +198,7 @@ export function CompareView({ photos, startPhotoId, surfaces, schemes, catalog, 
           <SyncedPanes panes={panes} aspect={offscreen ? offscreen.width / offscreen.height : 4 / 3} resetKey={resetKey} />
         )}
       </div>
-      <p className="overlay-foot">Pinch or scroll to zoom; all pictures follow. Double-tap to zoom in or out. Screen colors are approximations.</p>
+      <p className="overlay-foot">{MOUSE ? 'Scroll to zoom and drag to move; all pictures follow. Double-click to zoom in or out.' : 'Pinch to zoom; all pictures follow. Double-tap to zoom in or out.'} Screen colors are approximations.</p>
     </div>
   )
 }

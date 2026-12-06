@@ -3,7 +3,8 @@
  * zoom and pan synced: pinch or drag in any one and they all follow.
  * Double-tap (or the Fit button) shows the whole photo again.
  */
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { bestColumns } from './grid'
 
 export interface Pane {
   key: string
@@ -25,6 +26,17 @@ const MAX_ZOOM = 8
 
 export function SyncedPanes({ panes, aspect, resetKey }: { panes: Pane[]; aspect: number; resetKey: number }) {
   const view = useRef<View>({ zoom: 1, u: 0.5, v: 0.5 })
+  const box = useRef<HTMLDivElement>(null)
+  const [cols, setCols] = useState(0)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const fit = () => setCols(bestColumns(panes.length, el.clientWidth, el.clientHeight, aspect || 4 / 3))
+    fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [panes.length, aspect])
   const canvases = useRef<(HTMLCanvasElement | null)[]>([])
   const frame = useRef(0)
   const panesRef = useRef(panes)
@@ -161,7 +173,14 @@ export function SyncedPanes({ panes, aspect, resetKey }: { panes: Pane[]; aspect
   }
 
   return (
-    <div className={`synced-panes panes-${panes.length}`} style={{ ['--aspect' as string]: String(aspect) }}>
+    <div
+      ref={box}
+      className={`synced-panes panes-${panes.length}`}
+      style={{
+        ['--aspect' as string]: String(aspect),
+        ...(cols ? { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${Math.ceil(panes.length / cols)}, minmax(0, 1fr))` } : {}),
+      }}
+    >
       {panes.map((p, i) => (
         <figure key={p.key} className="synced-pane">
           <canvas

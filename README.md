@@ -32,6 +32,30 @@ npm run preview      # serve the built site
    `https://<your-username>.github.io/paint-visualizer/`.
 3. On the iPad, open that link in Safari, tap **Share → Add to Home Screen**.
 
+## Install as an app, offline use and backups
+
+The app can be installed: **Share → Add to Home Screen** in Safari on the iPad, or the install
+button in Chrome or Edge on a computer. Installed, it opens full screen and works without the
+internet (a service worker keeps the app's files; AI models are kept after their first download).
+When a new version is published, a "new version is ready" note offers a **Reload**.
+
+The service worker is generated at build time by `vite.pwa.ts` from `src/pwa/sw.js`; it only runs
+in the built site (`npm run build && npm run preview`), not in `npm run dev`. Icons are in
+`public/icons/` and the app manifest is `public/manifest.webmanifest`.
+
+**Backups.** Each room card on the rooms screen has a download button that saves the whole room
+(photos, painted areas, schemes, ideas, clean-ups, and your saved colors) as one `.paintroom` file.
+**Open a backup** adds it back as a new room, in this or any other browser. On the iPad, the Home
+Screen app keeps its own storage, separate from Safari, so this is how rooms move from Safari into the
+installed app. The file format is described in `src/projects/backup.ts`.
+
+## Desktop use
+
+Everything works with a mouse and keyboard: scroll to zoom, drag (or right-drag, or Space + drag
+while painting) to move the photo, and the brush follows the mouse. Press **?** in a room (or the
+keyboard button in the toolbar) for the list of shortcuts: tools (V S B E P), brush size ([ ]),
+undo/redo, C to compare, hold `\` for before, Esc to cancel or close the side panel.
+
 GitHub Pages is free for public repos (private repos need GitHub Pro). The built site is
 static and uses relative paths and hash routing, so it also works on Netlify or Cloudflare
 Pages: build command `npm run build`, output folder `dist`.
@@ -270,6 +294,6 @@ saved repeatedly without hitting Safari's IndexedDB Blob bug. The mask and brush
    - ✅ automatic perspective straightening (upright verticals, level horizon, found from the room's straight edges),
      fine-tuned with sliders
    - ✅ brightness and white-balance matching so all the photos look like one set
-9. Polish: PWA, iPad performance, accessibility, deploy
+9. ✅ Polish: install as an app (offline), room backups, desktop layout and keyboard shortcuts
 10. Optional: a simple 3D box of the room, built from the paint-estimate dimensions, with your colors on the walls,
     ceiling and trim

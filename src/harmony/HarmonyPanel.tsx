@@ -13,6 +13,7 @@ import { RoomSketch } from './RoomSketch'
 import { MOODS, MOOD_GROUPS, SCHEME_TITLES, moodById, type MoodId, type Palette } from './palettes'
 import { CloseUpDialog, type CloseUpResult } from './CloseUpDialog'
 import { LabelPicker } from './LabelPicker'
+import { TAP } from '../ui/pointer'
 
 export interface SelectInfo {
   include: boolean
@@ -129,7 +130,7 @@ export function HarmonyPanel(p: Props) {
           )}
           {p.adding ? (
             <div className="add-box" role="group" aria-label="Add something from the photo">
-              <p className="add-step"><strong>Tap it in the photo.</strong> Tap more spots to grow the outline, or switch to Not part to trim it.</p>
+              <p className="add-step"><strong>{TAP} it in the photo.</strong> {TAP} more spots to grow the outline, or switch to Not part to trim it.</p>
               <div className="add-row">
                 <div className="dock-seg" role="group" aria-label="Taps mark">
                   <button type="button" aria-pressed={p.select.include} onClick={() => p.select.onInclude(true)}>Part of it</button>
@@ -146,7 +147,7 @@ export function HarmonyPanel(p: Props) {
             </div>
           ) : (
             <div className="add-actions">
-              <button type="button" className="btn" onClick={p.onStartAdd}><IconPlus width={18} height={18} /> Tap something in the photo</button>
+              <button type="button" className="btn" onClick={p.onStartAdd}><IconPlus width={18} height={18} /> {TAP} something in the photo</button>
               <button type="button" className="btn" onClick={() => setCloseUp(true)}><IconPhoto width={18} height={18} /> Add a picture of furniture, art or a rug</button>
             </div>
           )}
@@ -209,7 +210,7 @@ function ElementRow({ element: e, repicking, onRemove, onRemoveSwatch, onRepick,
           <span className="swatch-desc">{desc}</span>
           {repicking === shown ? (
             <span className="swatch-actions">
-              <span className="dock-note" role="status">Tap the photo where this color is</span>
+              <span className="dock-note" role="status">{TAP} the photo where this color is</span>
               <button type="button" className="link-btn" onClick={onCancelRepick}>Cancel</button>
             </span>
           ) : (

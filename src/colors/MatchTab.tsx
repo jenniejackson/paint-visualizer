@@ -3,6 +3,7 @@ import { nearestColors, type Catalog, type CatalogColor } from '../catalog/catal
 import { describeDeltaE } from '../color/deltaE'
 import { parseHex, rgbToHex, rgbToLab } from '../color/lab'
 import { IconEyedropper } from '../ui/icons'
+import { TAP, MOUSE } from '../ui/pointer'
 
 interface Props {
   catalog: Catalog
@@ -48,11 +49,11 @@ export function MatchTab({ catalog, hex, onHex, picking, canPick, onPick, includ
           }}
         />
         <button type="button" className={picking ? 'btn btn-primary' : 'btn'} onClick={onPick} disabled={!canPick} aria-pressed={picking}>
-          <IconEyedropper /> {picking ? 'Tap the photo' : 'Pick from photo'}
+          <IconEyedropper /> {picking ? `${TAP} the photo` : 'Pick from photo'}
         </button>
       </div>
       {text.length > 0 && !valid && <p className="field-error" role="status">Enter 6 hex digits, like #C4C0BB.</p>}
-      {picking && <p className="hint">Tap the spot on the photo you want to match. It averages a small area so grain doesn't throw it off. Pinch to zoom in first for small areas.</p>}
+      {picking && <p className="hint">{TAP} the spot on the photo you want to match. It averages a small area so grain doesn't throw it off. {MOUSE ? 'Scroll' : 'Pinch'} to zoom in first for small areas.</p>}
 
       {matches.length > 0 && (
         <ol className="matches" aria-label="Closest Behr colors">
