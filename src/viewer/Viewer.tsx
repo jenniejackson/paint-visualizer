@@ -52,7 +52,7 @@ export interface PointerTool {
 export interface HandleDrag {
   /** Index of the handle under image point `p` (`scale` = screen px per image px), or -1. */
   hit(p: Point, scale: number): number
-  move(index: number, p: Point): void
+  move(index: number, p: Point, scale: number): void
   end(index: number, moved: boolean): void
 }
 
@@ -329,7 +329,7 @@ export function Viewer(props: ViewerProps) {
     const g = gesture.current
     if (ptrs.size === 1 && g && g.handle >= 0) {
       if (!g.moved && Math.hypot(p.x - g.start.x, p.y - g.start.y) > TAP_SLOP / 2) g.moved = true
-      if (g.moved) handles?.move(g.handle, toImage(p))
+      if (g.moved) handles?.move(g.handle, toImage(p), viewRef.current?.scale ?? 1)
       ptrs.set(e.pointerId, p)
       return
     }

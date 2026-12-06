@@ -23,6 +23,9 @@ interface Props {
   shapePoints: number
   onFinishShape: () => void
   onCancelShape: () => void
+  /** Snap shape corners to the edges of other areas. */
+  snap?: boolean
+  onSnap?: (on: boolean) => void
   canUndo: boolean
   canRedo: boolean
   onUndo: () => void
@@ -119,6 +122,12 @@ export function ToolDock(p: Props) {
           </div>
         )}
         {p.tool === 'move' && <span className="dock-note">Drag to move, {ZOOM_HOW}</span>}
+        {p.tool === 'shape' && p.onSnap && (
+          <label className="dock-check" title="Corners jump onto the edges and corners of other surfaces, and the photo's edge">
+            <input type="checkbox" checked={!!p.snap} onChange={(e) => p.onSnap?.(e.target.checked)} />
+            <span>Snap to edges</span>
+          </label>
+        )}
         <label className="dock-check">
           <input type="checkbox" checked={p.showArea} onChange={(e) => p.onShowArea(e.target.checked)} />
           <span>Show area</span>

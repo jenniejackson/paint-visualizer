@@ -171,7 +171,10 @@ the room; the area it covers is marked separately in each photo.
      **tap with two fingers** to undo and **three fingers** to redo. (The Pencil's own double-tap
      on its side isn't available to web pages, so a finger double-tap does that job.)
    - **Shape** for straight edges (trim, door frames): tap the corners, then tap the first corner
-     again or **Finish shape**. Drag any corner dot to move it before you finish. **Cut out** removes a
+     again or **Finish shape**. Drag any corner dot to move it before you finish. With **Snap to edges** on (the default),
+     a corner placed or dragged near the edge or corner of another surface's area, the photo's edge, or
+     another corner of the shape jumps onto it (the dot turns teal), so trim, doors, walls and ceiling meet
+     with no gap or overlap. **Cut out** removes a
      shape instead.
    - **Move** to pan and zoom without painting. Two fingers always pinch and pan.
    - **Undo / Redo**, and **Show area** to tint the marked area (handy when the new color is close
