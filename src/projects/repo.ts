@@ -2,6 +2,7 @@
 import { db as defaultDb, type Detection, type PaintDB, type Photo, type Project, type Surface, type SurfaceKind, type WhiteBalance } from './db'
 import type { Sheen } from '../color/recolor'
 import { decodeMask, encodeMask, isMaskEmpty, type Mask } from '../mask'
+import { DETECTION_VERSION } from '../ml/regions'
 
 /** The surfaces every room starts with, and their usual sheens. */
 export const DEFAULT_SURFACES: { name: string; kind: SurfaceKind; sheen: Sheen }[] = [
@@ -203,7 +204,7 @@ export function makeRepo(db: PaintDB) {
       await db.transaction('rw', db.photos, db.detections, async () => {
         if (!(await db.photos.where('id').equals(photoId).count())) return
         await db.detections.put({
-          photoId, width: d.width, height: d.height, status: 'suggested', trim: d.trim, createdAt: Date.now(),
+          photoId, width: d.width, height: d.height, status: 'suggested', trim: d.trim, createdAt: Date.now(), version: DETECTION_VERSION,
           regions: d.regions.map((r) => ({ kind: r.kind, area: r.area, rle: encodeMask({ width: d.width, height: d.height, data: r.mask }) })),
         })
       })

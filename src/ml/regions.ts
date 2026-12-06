@@ -3,6 +3,13 @@
  * the 150 ADE20K classes the SegFormer model was trained on.
  */
 
+/**
+ * Bumped when detection improves; unused suggestions from an older version
+ * are re-detected automatically. 2: edge-aware smoothing, straight edges,
+ * tile/glass/wood excluded.
+ */
+export const DETECTION_VERSION = 2
+
 export type RegionKind = 'walls' | 'ceiling' | 'door' | 'trim' | 'floor' | 'window' | 'cabinets'
 
 /** Order matters: it is the group index in probability maps (OTHER comes last). */

@@ -11,7 +11,7 @@ import { decodeMask } from '../mask'
 import { detectSurfaces } from '../ml/client'
 import type { PhotoImage } from '../photo/usePhotoImage'
 import type { PaintController } from './controller'
-import type { RegionKind } from '../ml/regions'
+import { DETECTION_VERSION, type RegionKind } from '../ml/regions'
 
 /** Photos auto-detection has been started for in this session (so it never loops). */
 const autoStarted = new Set<string>()
@@ -56,7 +56,8 @@ export function useDetection(photo: Photo, image: PhotoImage | null, paint: Pain
   const loaded = !!paint?.isLoaded
   const anyArea = !!paint?.anyArea
   useEffect(() => {
-    if (record !== null || !canAutoRun || !image || !loaded || anyArea || autoStarted.has(photo.id)) return
+    const stale = !!record && record.status === 'suggested' && (record.version ?? 1) < DETECTION_VERSION
+    if ((record !== null && !stale) || !canAutoRun || !image || !loaded || anyArea || autoStarted.has(photo.id)) return
     autoStarted.add(photo.id)
     run()
   }, [record, canAutoRun, image, loaded, anyArea, photo.id, run])
