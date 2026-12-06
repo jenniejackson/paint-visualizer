@@ -95,9 +95,10 @@ async function outlines(req: LabRun, dev: { gpu: boolean; f16: boolean }): Promi
   const points = pointGrid(req.grid)
   const cands: SamCandidate[] = []
   let total = 0
-  const BATCH = 16
+  const BATCH = 1 // this export of the decoder takes one prompt per call
   for (let s = 0; s < points.length; s += BATCH) {
     const chunk = points.slice(s, s + BATCH)
+    if (s % 20 === 0) post({ type: 'working', text: `Outlining: ${s} of ${points.length} points` })
     const pts = new Float32Array(chunk.length * 2)
     chunk.forEach(([x, y], k) => { pts[k * 2] = x * 1024; pts[k * 2 + 1] = y * 1024 })
     const out = await model({
