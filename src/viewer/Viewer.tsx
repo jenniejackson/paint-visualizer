@@ -9,6 +9,8 @@
  *   Space-drag always pan, even with a drawing tool.
  * - `onTap` (if given) receives taps in image coordinates; double-tap zoom is
  *   disabled then so every tap counts (white-balance sampling, polygon points).
+ * - `handles` (if given) lets a press on a handle (e.g. a shape corner) drag
+ *   it; a press that doesn't move still counts as a tap.
  * - `pointerTool` (if given) receives one-pointer drags instead of panning
  *   (brush and eraser). A second finger cancels the stroke and pinches.
  * - Before/after: `beforeSource` + `split` (0..1 of the width) shows the
@@ -46,6 +48,14 @@ export interface PointerTool {
   cancel(): void
 }
 
+/** Draggable points drawn on the photo, such as shape corners. */
+export interface HandleDrag {
+  /** Index of the handle under image point `p` (`scale` = screen px per image px), or -1. */
+  hit(p: Point, scale: number): number
+  move(index: number, p: Point): void
+  end(index: number, moved: boolean): void
+}
+
 export interface ViewerProps {
   source: CanvasImageSource | null
   imageSize: Size | null
@@ -55,6 +65,7 @@ export interface ViewerProps {
   /** Quick tap with 2 or 3 fingers (undo / redo, like drawing apps). */
   onMultiTap?: (fingers: number) => void
   pointerTool?: PointerTool
+  handles?: HandleDrag
   /** Pointer hovering (mouse, or Apple Pencil hover) in image coordinates; null when it leaves. */
   onHover?: (p: Point | null, scale: number) => void
   beforeSource?: CanvasImageSource | null
@@ -79,7 +90,7 @@ const TWIST_START = (12 * Math.PI) / 180
 const QUARTER = Math.PI / 2
 
 export function Viewer(props: ViewerProps) {
-  const { source, imageSize, onTap, onDoubleTap, onMultiTap, pointerTool, onHover, drawOverlay, version, cursor, label, ref, split, beforeSource, onRotationChange } = props
+  const { source, imageSize, handles, onTap, onDoubleTap, onMultiTap, pointerTool, onHover, drawOverlay, version, cursor, label, ref, split, beforeSource, onRotationChange } = props
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [viewport, setViewport] = useState<Size>({ width: 0, height: 0 })
@@ -243,6 +254,8 @@ export function Viewer(props: ViewerProps) {
     starts: Map<number, Point>; fingers: number; onlyTouch: boolean
     /** Two-finger twist so far (radians), and whether it has passed TWIST_START and is turning the view. */
     twist: number; rotating: boolean
+    /** Handle being dragged, or -1. */
+    handle: number
   } | null>(null)
   const lastTap = useRef<{ t: number; p: Point } | null>(null)
   const spaceDown = useRef(false)
@@ -277,18 +290,23 @@ export function Viewer(props: ViewerProps) {
     pointers.current.set(e.pointerId, p)
     if (pointers.current.size === 1) {
       const panOnly = panButton || spaceDown.current
-      const tool = !panOnly && !!pointerTool && pointerTool.accepts(e.pointerType)
+      const handle = !panOnly && handles ? handles.hit(toImage(p), viewRef.current?.scale ?? 1) : -1
+      const tool = handle < 0 && !panOnly && !!pointerTool && pointerTool.accepts(e.pointerType)
       gesture.current = {
         start: p, t: performance.now(), moved: false, multi: false, tool, panOnly,
         starts: new Map([[e.pointerId, p]]), fingers: e.pointerType === 'touch' ? 1 : 0, onlyTouch: e.pointerType === 'touch',
-        twist: 0, rotating: false,
+        twist: 0, rotating: false, handle,
       }
       if (tool) {
         onHover?.(null, viewRef.current?.scale ?? 1)
         pointerTool!.down(toImage(p), info(e))
       }
     } else if (gesture.current) {
-      // A second finger: this is a pinch, not a stroke.
+      // A second finger: this is a pinch, not a stroke or a handle drag.
+      if (gesture.current.handle >= 0) {
+        handles?.end(gesture.current.handle, gesture.current.moved)
+        gesture.current.handle = -1
+      }
       if (gesture.current.tool) {
         gesture.current.tool = false
         pointerTool?.cancel()
@@ -309,6 +327,12 @@ export function Viewer(props: ViewerProps) {
     const p = localPoint(e)
     const ptrs = pointers.current
     const g = gesture.current
+    if (ptrs.size === 1 && g && g.handle >= 0) {
+      if (!g.moved && Math.hypot(p.x - g.start.x, p.y - g.start.y) > TAP_SLOP / 2) g.moved = true
+      if (g.moved) handles?.move(g.handle, toImage(p))
+      ptrs.set(e.pointerId, p)
+      return
+    }
     if (ptrs.size === 1 && g?.tool) {
       if (!g.moved && Math.hypot(p.x - g.start.x, p.y - g.start.y) > TAP_SLOP) g.moved = true
       // Apple Pencil reports points at 240 Hz; use them all for smooth strokes.
@@ -353,6 +377,10 @@ export function Viewer(props: ViewerProps) {
     const g = gesture.current
     if (pointers.current.size > 0) return
     gesture.current = null
+    if (g && g.handle >= 0) {
+      handles?.end(g.handle, g.moved)
+      if (g.moved) return // otherwise it was a tap on the handle: handled below
+    }
     if (g?.rotating) {
       // Settle a twist that ended close to square onto the quarter turn.
       update((v) => {
