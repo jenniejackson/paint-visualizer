@@ -178,7 +178,9 @@ Tap **Clean up** above the photo to erase clutter like clothes on the floor or t
 
 1. With **Tap**, tap a thing and Segment Anything outlines it (hatched). **Exclude** takes a part back out.
    **Mark another** keeps it marked so you can tap the next thing. **Brush** marks by hand (include the
-   shadow under a thing); **Eraser** takes marks back.
+   shadow under a thing); **Eraser** takes marks back. Switching from Tap to Brush or Eraser keeps the outline
+   as marks, so you can tap a thing and then touch up its edge. **Undo / Redo** (or a two- / three-finger tap,
+   or ⌘Z / ⇧⌘Z) step back through marking.
 2. Tap **Remove**. The marked area is grown slightly (to take in edge pixels), and an inpainting model fills it
    in from what's around it. Each removal is listed with a before/after; **Undo last**, **Hold to see original**
    and **Restore original photo** are in the panel.

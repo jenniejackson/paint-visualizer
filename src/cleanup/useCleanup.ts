@@ -4,7 +4,7 @@
  * and the Remove / Undo / Restore actions.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createMask, stampDisc, stampSegment, type Mask, type StrokePoint } from '../mask'
+import { createMask, diffRect, readRect, stampDisc, stampSegment, writeRect, type Mask, type Rect, type StrokePoint } from '../mask'
 import type { PhotoImage } from '../photo/usePhotoImage'
 import { repo } from '../projects/repo'
 import { removeClutter } from './client'
@@ -31,8 +31,16 @@ export interface CleanupState {
   extendStroke: (p: { x: number; y: number }, r: number) => void
   endStroke: () => void
   clearMarks: () => void
-  /** Keep the current tap-to-select outline marked (before tapping something else). */
-  keepSelection: () => void
+  /**
+   * Keep the current tap-to-select outline marked, so you can tap something else or
+   * trim it with the eraser. Returns false if there was no outline.
+   */
+  keepSelection: () => boolean
+  /** Undo / redo marking (brush strokes, kept outlines, Clear). */
+  canUndoMark: boolean
+  canRedoMark: boolean
+  undoMark: () => void
+  redoMark: () => void
   remove: () => Promise<void>
   undo: () => void
   restore: () => void
@@ -44,7 +52,11 @@ export function useCleanup(photoId: string, image: PhotoImage | null, selection:
   const w = image?.base.width ?? 0, h = image?.base.height ?? 0
   const marks = useRef<Mask | null>(null)
   const canvas = useRef<HTMLCanvasElement | null>(null)
-  const stroke = useRef<{ last: StrokePoint; erase: boolean } | null>(null)
+  const stroke = useRef<{ last: StrokePoint; erase: boolean; before: Uint8Array } | null>(null)
+  // Marking history: the changed rectangle before and after each change.
+  const undoStack = useRef<{ rect: Rect; before: Uint8Array; after: Uint8Array }[]>([])
+  const redoStack = useRef<typeof undoStack.current>([])
+  const [historyVersion, setHistoryVersion] = useState(0)
   const [hasStrokes, setHasStrokes] = useState(false)
   const [version, setVersion] = useState(0)
   const [removing, setRemoving] = useState(false)
@@ -58,6 +70,9 @@ export function useCleanup(photoId: string, image: PhotoImage | null, selection:
 
   useEffect(() => {
     marks.current = w && h ? createMask(w, h) : null
+    undoStack.current = []
+    redoStack.current = []
+    setHistoryVersion((v) => v + 1)
     setHasStrokes(false)
   }, [photoId, w, h])
 
@@ -78,6 +93,30 @@ export function useCleanup(photoId: string, image: PhotoImage | null, selection:
     setVersion((v) => v + 1)
   }, [combined, w, h])
 
+  /** Remember a change to the marks (`before` = the whole mask before it), for Undo. */
+  const record = useCallback((before: Uint8Array) => {
+    const m = marks.current
+    if (!m) return
+    const rect = diffRect(before, m.data, m.width, m.height)
+    if (!rect) return
+    undoStack.current.push({ rect, before: readRect({ ...m, data: before }, rect), after: readRect(m, rect) })
+    if (undoStack.current.length > 40) undoStack.current.shift()
+    redoStack.current = []
+    setHistoryVersion((v) => v + 1)
+  }, [])
+
+  const step = useCallback((from: typeof undoStack, to: typeof undoStack, key: 'before' | 'after') => {
+    const m = marks.current, e = from.current.pop()
+    if (!m || !e) return
+    writeRect(m, e.rect, e[key])
+    to.current.push(e)
+    setHasStrokes(m.data.some((v) => v > 0))
+    setHistoryVersion((v) => v + 1)
+    redraw(e.rect)
+  }, [redraw])
+  const undoMark = useCallback(() => step(undoStack, redoStack, 'before'), [step])
+  const redoMark = useCallback(() => step(redoStack, undoStack, 'after'), [step])
+
   // Whole overlay when the selection or photo changes.
   useEffect(() => { redraw() }, [redraw])
 
@@ -85,7 +124,7 @@ export function useCleanup(photoId: string, image: PhotoImage | null, selection:
     const m = marks.current
     if (!m) return
     const pt = { x: p.x, y: p.y, r }
-    stroke.current = { last: pt, erase }
+    stroke.current = { last: pt, erase, before: m.data.slice() }
     const rect = stampDisc(m, pt.x, pt.y, r, erase ? 'erase' : 'add')
     if (!erase) setHasStrokes(true)
     redraw(rect)
@@ -99,23 +138,34 @@ export function useCleanup(photoId: string, image: PhotoImage | null, selection:
     redraw(rect)
   }, [redraw])
   const endStroke = useCallback(() => {
+    const s = stroke.current
     stroke.current = null
     const m = marks.current
-    if (m) setHasStrokes(m.data.some((v) => v > 0))
-  }, [])
+    if (!m) return
+    if (s) record(s.before)
+    setHasStrokes(m.data.some((v) => v > 0))
+  }, [record])
 
   const clearMarks = useCallback(() => {
-    if (marks.current) marks.current.data.fill(0)
+    const m = marks.current
+    if (m) {
+      const before = m.data.slice()
+      m.data.fill(0)
+      record(before)
+    }
     setHasStrokes(false)
     redraw()
-  }, [redraw])
+  }, [redraw, record])
 
   const keepSelection = useCallback(() => {
     const m = marks.current
-    if (!m || !selection || selection.length !== m.data.length) return
+    if (!m || !selection || selection.length !== m.data.length) return false
+    const before = m.data.slice()
     for (let i = 0; i < selection.length; i++) if (selection[i] > m.data[i]) m.data[i] = selection[i]
+    record(before)
     setHasStrokes(m.data.some((v) => v > 0))
-  }, [selection])
+    return true
+  }, [selection, record])
 
   const hasMarks = hasStrokes || !!selection?.some((v) => v > 0)
 
@@ -144,6 +194,9 @@ export function useCleanup(photoId: string, image: PhotoImage | null, selection:
       })
       setLastMs(r.ms)
       clearMarks()
+      undoStack.current = []
+      redoStack.current = []
+      setHistoryVersion((v) => v + 1)
       onRemoved()
     } catch (err) {
       console.error(err)
@@ -165,7 +218,11 @@ export function useCleanup(photoId: string, image: PhotoImage | null, selection:
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the canvas is redrawn in place; `version` tracks it
     [hasMarks, version])
 
-  return { overlay, hasMarks, removing, error, lastMs, model, setModel, beginStroke, extendStroke, endStroke, clearMarks, keepSelection, remove, undo, restore, version }
+  return { overlay, hasMarks, removing, error, lastMs, model, setModel, beginStroke, extendStroke, endStroke, clearMarks, keepSelection, remove, undo, restore, version,
+    canUndoMark: historyVersion >= 0 && undoStack.current.length > 0,
+    canRedoMark: historyVersion >= 0 && redoStack.current.length > 0,
+    undoMark, redoMark,
+  }
 }
 
 /** Encode RGBA pixels as PNG (keeps alpha) or a small JPEG (thumbnails, longest side `maxSide`). */
