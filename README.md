@@ -135,6 +135,11 @@ the room; the area it covers is marked separately in each photo.
 4. **Compare** shows a draggable before/after divider; **Hold for before** shows the unpainted photo
    while you hold it. The eye button hides a surface.
 
+**Lighting** (top right of the photo) previews the room in other light: morning, overcast, golden hour
+or lamp light. It shifts the light's color and brightness over the painted photo (and the "before"),
+so it's a rough guide: it can't move real shadows or sun patches. For the truest look, add photos of
+the room taken at those times. Details: `src/color/lighting.ts`.
+
 Desktop shortcuts: **S** select, **B** brush, **E** eraser, **P** shape, **V** move, **[ ]** brush size,
 **⌘Z / ⇧⌘Z** (Ctrl on Windows) undo/redo, **C** compare, hold **\\** for before, hold **Space** and drag
 to pan, **Enter** finishes a shape, **Backspace** removes its last corner, **Esc** cancels it.

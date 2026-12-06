@@ -5,6 +5,7 @@
  */
 import { call } from '../workers/imageClient'
 import { PaintRenderer, type PaintLayerSpec } from './renderer'
+import type { Gains } from '../color/whiteBalance'
 
 export class PaintClient {
   private base: { pixels: Uint8ClampedArray; width: number; height: number } | null = null
@@ -53,11 +54,11 @@ export class PaintClient {
     await this.run(() => call<null>({ type: 'paint:dropMask', surfaceId }), (r) => r.dropMask(surfaceId))
   }
 
-  composite(layers: PaintLayerSpec[], transparent = false): Promise<Uint8ClampedArray> {
-    return this.run(() => call<Uint8ClampedArray>({ type: 'paint:composite', layers, transparent }), (r) => r.composite(layers, transparent))
+  composite(layers: PaintLayerSpec[], transparent = false, light: Gains | null = null): Promise<Uint8ClampedArray> {
+    return this.run(() => call<Uint8ClampedArray>({ type: 'paint:composite', layers, transparent, light }), (r) => r.composite(layers, transparent, light))
   }
 
-  layer(layer: PaintLayerSpec): Promise<Uint8ClampedArray> {
-    return this.run(() => call<Uint8ClampedArray>({ type: 'paint:layer', layer }), (r) => r.layer(layer))
+  layer(layer: PaintLayerSpec, light: Gains | null = null): Promise<Uint8ClampedArray> {
+    return this.run(() => call<Uint8ClampedArray>({ type: 'paint:layer', layer, light }), (r) => r.layer(layer, light))
   }
 }

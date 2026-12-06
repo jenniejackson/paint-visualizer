@@ -19,6 +19,7 @@ import {
   stampDisc, stampSegment, unionRect, writeRect, type BrushMode, type Mask, type Pt, type Rect, type StrokePoint,
 } from '../mask'
 import type { Sheen } from '../color/recolor'
+import type { Gains } from '../color/whiteBalance'
 import { PaintClient } from '../render/paintClient'
 import type { PaintLayerSpec } from '../render/renderer'
 import { repo } from '../projects/repo'
@@ -66,6 +67,11 @@ export class PaintController {
   private afterKey = ''
   private aboveCanvas: HTMLCanvasElement | null = null
   private aboveKey = ''
+  /** Simulated lighting (gains applied to the finished picture), or null for the photo's own light. */
+  private light: Gains | null = null
+  /** The unpainted photo under the simulated light (null when there is none), for before/after. */
+  before: HTMLCanvasElement | null = null
+  private beforeKey = ''
   private layerCanvas: HTMLCanvasElement | null = null
   private layerKey = ''
   private layerReady = false
@@ -108,6 +114,8 @@ export class PaintController {
     }
     this.afterKey = ''
     this.layerKey = ''
+    this.aboveKey = ''
+    this.beforeKey = ''
     if (this.activeId) this.rebuildMaskCanvas()
     this.requestRender()
     this.emit()
@@ -116,8 +124,8 @@ export class PaintController {
   dispose(): void {
     this.disposed = true
     this.flushSaves()
-    for (const c of [this.after, this.aboveCanvas, this.layerCanvas, this.maskCanvas, this.liveCanvas]) if (c) c.width = c.height = 0 // free memory now (Safari)
-    this.after = this.aboveCanvas = this.layerCanvas = this.maskCanvas = this.liveCanvas = null
+    for (const c of [this.after, this.before, this.aboveCanvas, this.layerCanvas, this.maskCanvas, this.liveCanvas]) if (c) c.width = c.height = 0 // free memory now (Safari)
+    this.after = this.before = this.aboveCanvas = this.layerCanvas = this.maskCanvas = this.liveCanvas = null
     this.listeners.clear()
   }
 
@@ -411,7 +419,16 @@ export class PaintController {
   }
 
   private key(list: SurfacePaint[]): string {
-    return list.map((s) => `${s.id}:${s.hex}:${s.sheen}:${this.versions.get(s.id) ?? 0}`).join('|')
+    const light = this.light ? this.light.map((g) => g.toFixed(4)).join(',') : ''
+    return `${light}#` + list.map((s) => `${s.id}:${s.hex}:${s.sheen}:${this.versions.get(s.id) ?? 0}`).join('|')
+  }
+
+  /** Preview the room under other light (null = as photographed). Re-renders everything. */
+  setLight(gains: Gains | null): void {
+    const same = (a: Gains | null, b: Gains | null) => (!a && !b) || (!!a && !!b && a.every((v, i) => Math.abs(v - b[i]) < 1e-6))
+    if (same(gains, this.light)) return
+    this.light = gains
+    this.requestRender()
   }
 
   private async renderOnce() {
@@ -427,8 +444,22 @@ export class PaintController {
     const put = (c: HTMLCanvasElement, px: Uint8ClampedArray) =>
       ctx2d(c).putImageData(new ImageData(px as Uint8ClampedArray<ArrayBuffer>, this.width, this.height), 0, 0)
     const jobs: Promise<void>[] = []
+    const light = this.light
+    if (!light) {
+      if (this.before) this.before.width = this.before.height = 0
+      this.before = null
+      this.beforeKey = ''
+    } else if (this.beforeKey !== this.key([])) {
+      const beforeKey = this.key([])
+      jobs.push(this.client.composite([], false, light).then((px) => {
+        if (this.disposed) return
+        this.before ??= makeCanvas(this.width, this.height)
+        put(this.before, px)
+        this.beforeKey = beforeKey
+      }))
+    }
     if (afterKey !== this.afterKey || !this.after) {
-      jobs.push(this.client.composite(below.map((s) => this.spec(s))).then((px) => {
+      jobs.push(this.client.composite(below.map((s) => this.spec(s)), false, light).then((px) => {
         if (this.disposed) return
         this.after ??= makeCanvas(this.width, this.height)
         put(this.after, px)
@@ -440,7 +471,7 @@ export class PaintController {
       if (this.aboveCanvas) this.aboveCanvas.width = this.aboveCanvas.height = 0
       this.aboveCanvas = null
     } else if (aboveKey !== this.aboveKey) {
-      jobs.push(this.client.composite(above.map((s) => this.spec(s)), true).then((px) => {
+      jobs.push(this.client.composite(above.map((s) => this.spec(s)), true, light).then((px) => {
         if (this.disposed) return
         this.aboveCanvas ??= makeCanvas(this.width, this.height)
         put(this.aboveCanvas, px)
@@ -448,7 +479,7 @@ export class PaintController {
       }))
     }
     if (editing && layerKey !== this.layerKey) {
-      jobs.push(this.client.layer(this.spec(editing)).then((px) => {
+      jobs.push(this.client.layer(this.spec(editing), light).then((px) => {
         if (this.disposed || this.activeId !== editing.id) return
         this.layerCanvas ??= makeCanvas(this.width, this.height)
         put(this.layerCanvas, px)

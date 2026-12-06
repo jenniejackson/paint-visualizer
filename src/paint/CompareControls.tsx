@@ -11,7 +11,7 @@ export function CompareButtons({ compare, onCompare, onHold }: {
   onHold: (on: boolean) => void
 }) {
   return (
-    <div className="compare-buttons">
+    <div className="stage-btn-group">
       <button type="button" className="stage-btn" aria-pressed={compare} onClick={() => onCompare(!compare)} title="Before/after slider (C)">
         <IconCompare width={18} height={18} /> Compare
       </button>
