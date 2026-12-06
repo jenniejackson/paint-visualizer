@@ -1,6 +1,7 @@
 import { useDeferredValue, useMemo, useState } from 'react'
 import { DEFAULT_FILTERS, FAMILIES, filterColors, type Catalog, type CatalogColor, type Family, type Filters } from '../catalog/catalog'
 import type { Lightness } from '../color/lrv'
+import type { Temperature } from '../color/undertone'
 import { IconClose, IconSearch } from '../ui/icons'
 import { ChipGrid } from './ColorChip'
 
@@ -9,6 +10,11 @@ const BANDS: { id: Lightness; label: string; hint: string }[] = [
   { id: 'light', label: 'Light', hint: 'LRV 60 and up' },
   { id: 'medium', label: 'Medium', hint: 'LRV 30 to 59' },
   { id: 'dark', label: 'Dark', hint: 'LRV under 30' },
+]
+const TEMPS: { id: Temperature; label: string; hint: string }[] = [
+  { id: 'warm', label: 'Warm', hint: 'Red, orange, yellow or yellow-green undertone' },
+  { id: 'neutral', label: 'Neutral', hint: 'No undertone, or a green or magenta one that sits between warm and cool' },
+  { id: 'cool', label: 'Cool', hint: 'Blue-green, blue or violet undertone' },
 ]
 const FAMILY_LABEL: Record<Family, string> = {
   White: 'Whites', Neutral: 'Neutrals', Gray: 'Grays', Black: 'Blacks', Red: 'Reds',
@@ -46,6 +52,7 @@ export function BrowseTab({ catalog, filters, onFilters, favorites, onSelect }: 
     setLimit(PAGE)
     onFilters({ ...filters, ...patch })
   }
+  const toggleTemp = (t: Temperature) => set({ temperatures: filters.temperatures.includes(t) ? filters.temperatures.filter((x) => x !== t) : [...filters.temperatures, t] })
   const toggleBand = (b: Lightness) => set({ bands: filters.bands.includes(b) ? filters.bands.filter((x) => x !== b) : [...filters.bands, b] })
   const filtered = JSON.stringify({ ...filters, query: '' }) !== JSON.stringify({ ...DEFAULT_FILTERS, query: '' })
 
@@ -93,9 +100,13 @@ export function BrowseTab({ catalog, filters, onFilters, favorites, onSelect }: 
             </button>
           ))}
         </div>
-        <button type="button" className="link-btn" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
-          {moreOpen ? 'Fewer filters' : 'More filters'}
-        </button>
+        <div className="segmented" role="group" aria-label="Undertone">
+          {TEMPS.map((t) => (
+            <button key={t.id} type="button" title={t.hint} aria-pressed={filters.temperatures.includes(t.id)} onClick={() => toggleTemp(t.id)}>
+              <span className={`temp-dot ${t.id}`} aria-hidden="true" />{t.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {moreOpen && (
@@ -125,7 +136,12 @@ export function BrowseTab({ catalog, filters, onFilters, favorites, onSelect }: 
 
       <div className="result-bar" aria-live="polite">
         <span>{results.length.toLocaleString()} {results.length === 1 ? 'color' : 'colors'}</span>
-        {filtered && <button type="button" className="link-btn" onClick={() => onFilters({ ...DEFAULT_FILTERS, query: filters.query })}>Reset filters</button>}
+        <span className="result-actions">
+          {filtered && <button type="button" className="link-btn" onClick={() => onFilters({ ...DEFAULT_FILTERS, query: filters.query })}>Reset</button>}
+          <button type="button" className="link-btn" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
+            {moreOpen ? 'Fewer filters' : 'More filters'}
+          </button>
+        </span>
       </div>
 
       {results.length === 0 ? (

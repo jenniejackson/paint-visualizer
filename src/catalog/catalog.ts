@@ -19,6 +19,7 @@
 import { deltaE2000 } from '../color/deltaE'
 import { hexToLab, labToLch, type Lab } from '../color/lab'
 import { lightnessBand, type Lightness } from '../color/lrv'
+import { classifyUndertone, type Temperature, type Undertone } from '../color/undertone'
 
 export const FAMILIES = ['White', 'Neutral', 'Gray', 'Black', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple'] as const
 export type Family = (typeof FAMILIES)[number]
@@ -45,6 +46,7 @@ export interface CatalogColor extends CatalogColorRecord {
   hue: number
   chroma: number
   band: Lightness
+  undertone: Undertone
   /** Lowercased name + code without punctuation, for search. */
   searchKey: string
 }
@@ -62,7 +64,7 @@ export function buildCatalog(file: CatalogFile): Catalog {
   const colors = file.colors.map((c): CatalogColor => {
     const lab = hexToLab(c.hex)
     const { C, h } = labToLch(lab)
-    return { ...c, lab, hue: h, chroma: C, band: lightnessBand(c.lrv), searchKey: `${squash(c.name)} ${squash(c.code)} ${codeKey(c.code).toLowerCase()}` }
+    return { ...c, lab, hue: h, chroma: C, band: lightnessBand(c.lrv), undertone: classifyUndertone(lab), searchKey: `${squash(c.name)} ${squash(c.code)} ${codeKey(c.code).toLowerCase()}` }
   })
   return { meta: file.meta, colors, byCode: new Map(colors.map((c) => [codeKey(c.code), c])) }
 }
@@ -71,12 +73,13 @@ export interface Filters {
   query: string
   family: Family | null
   bands: Lightness[]
+  temperatures: Temperature[]
   lrvMin: number
   lrvMax: number
   includeRetired: boolean
 }
 
-export const DEFAULT_FILTERS: Filters = { query: '', family: null, bands: [], lrvMin: 0, lrvMax: 100, includeRetired: false }
+export const DEFAULT_FILTERS: Filters = { query: '', family: null, bands: [], temperatures: [], lrvMin: 0, lrvMax: 100, includeRetired: false }
 
 /**
  * Filter and order colours for browsing.
@@ -88,11 +91,13 @@ export function filterColors(catalog: Catalog, f: Filters): CatalogColor[] {
   const words = squash(f.query).split(/\s+/).filter(Boolean)
   const exact = words.length ? catalog.byCode.get(codeKey(f.query)) : undefined
   const bandSet = f.bands.length ? new Set(f.bands) : null
+  const tempSet = f.temperatures.length ? new Set(f.temperatures) : null
   const out = catalog.colors.filter((c) => {
     if (c === exact) return false
     if (!f.includeRetired && c.retired) return false
     if (f.family && c.family !== f.family) return false
     if (bandSet && !bandSet.has(c.band)) return false
+    if (tempSet && !tempSet.has(c.undertone.temperature)) return false
     if (c.lrv < f.lrvMin || c.lrv > f.lrvMax) return false
     return words.every((w) => c.searchKey.includes(w))
   })

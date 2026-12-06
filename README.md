@@ -44,7 +44,7 @@ src/
   projects/   IndexedDB storage via Dexie: rooms (projects) and photos
   photo/      upload, HEIC conversion, EXIF orientation, downscaling
   viewer/     zoom/pan canvas viewer and its transform math
-  color/      color math: sRGB, white balance, Lab/LCh, CIEDE2000, LRV, eyedropper sampling
+  color/      color math: sRGB, white balance, Lab/LCh, CIEDE2000, LRV, undertone, eyedropper sampling
   catalog/    Behr color list: loading, search, filters, nearest-color matching
   colors/     the color picker panel (browse, match, saved)
   ml/         in-browser models (milestone 4+)
@@ -72,9 +72,12 @@ change. It's stored per photo and can be toggled on and off or redone later.
 
 ### Behr colors
 Tap **Colors** in a room to open the picker:
-- **Browse**: search by name or code, filter by color family, light/medium/dark and LRV range.
+- **Browse**: search by name or code, filter by color family, light/medium/dark, warm/cool/neutral
+  undertone and LRV range.
   Retired colors are hidden unless you turn them on under **More filters** (or search their exact code).
-- Open a color to see its LRV, hex and family, plus a paint-card strip of lighter and darker Behr
+- Every color is labeled with its undertone, e.g. "Warm, yellow undertone" or "Cool, slight
+  blue-green undertone" (`src/color/undertone.ts`, reused later for furnishings).
+- Open a color to see its LRV, hex, undertone and family, plus a paint-card strip of lighter and darker Behr
   colors in the same hue. **Find similar** sends it to Match.
 - **Match**: type any hex, or tap **Pick from photo** and tap the photo, to get the 5 closest Behr
   colors ranked by CIEDE2000 (ΔE00), with a plain-language label.
