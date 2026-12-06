@@ -93,10 +93,19 @@ function PhotoThumb({ photo, active, onSelect }: { photo: Photo; active: boolean
 }
 
 function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => void }) {
-  const { image, error } = usePhotoImage(photo)
+  // `undefined` while loading; `{ wb: undefined }` once loaded if the step hasn't been done yet.
+  const wbRow = useLiveQuery(async () => ({ wb: await repo.getWhiteBalance(photo.id) }), [photo.id])
+  const wb = wbRow?.wb
+  const { image, error } = usePhotoImage(photo, wb)
   const viewer = useRef<ViewerHandle>(null)
-  const wb = photo.whiteBalance
-  const [wbOpen, setWbOpen] = useState(wb === undefined)
+  const [wbOpenState, setWbOpen] = useState<boolean | null>(null)
+  // When the settings first load, open the panel if the step hasn't been done yet.
+  const wbLoaded = wbRow !== undefined
+  const wbStepPending = wbLoaded && wb === undefined
+  useEffect(() => {
+    if (wbLoaded) setWbOpen((open) => open ?? wbStepPending)
+  }, [wbLoaded, wbStepPending])
+  const wbOpen = wbOpenState ?? wbStepPending
   const [wbMessage, setWbMessage] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
 

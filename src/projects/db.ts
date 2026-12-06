@@ -39,14 +39,33 @@ export interface Photo {
   height: number
   originalWidth: number
   originalHeight: number
-  /** `undefined` until the user has done (or skipped) the white-balance step. */
+  /**
+   * Legacy (v1 only): white balance now lives in `photoSettings`. Copied there
+   * by the v2 upgrade; never written any more.
+   */
   whiteBalance?: WhiteBalance
   createdAt: number
+}
+
+/**
+ * Editable per-photo settings, kept apart from the photo's image Blobs.
+ *
+ * Photo records are WRITE-ONCE: never `update`/`put` a photo after adding it.
+ * Safari corrupts Blobs that are read from IndexedDB and saved again
+ * (WebKit bug 235687: "WebKitBlobResource error 1"), and any update of a
+ * record rewrites every field, Blobs included. Anything that changes after
+ * upload goes in this table (or another Blob-free table) instead.
+ */
+export interface PhotoSettings {
+  photoId: string
+  /** `undefined` until the user has done (or skipped) the white-balance step. */
+  whiteBalance?: WhiteBalance
 }
 
 export class PaintDB extends Dexie {
   projects!: EntityTable<Project, 'id'>
   photos!: EntityTable<Photo, 'id'>
+  photoSettings!: EntityTable<PhotoSettings, 'photoId'>
 
   constructor(name = 'paint-visualizer') {
     super(name)
@@ -54,6 +73,17 @@ export class PaintDB extends Dexie {
       projects: 'id, updatedAt',
       photos: 'id, projectId, [projectId+createdAt]',
     })
+    // v2: move editable settings out of photo records (see PhotoSettings).
+    // The upgrade only *reads* photos, so their Blobs are never re-saved.
+    this.version(2)
+      .stores({ photoSettings: 'photoId' })
+      .upgrade(async (tx) => {
+        const settings: PhotoSettings[] = []
+        await tx.table<Photo>('photos').each((p) => {
+          if (p.whiteBalance) settings.push({ photoId: p.id, whiteBalance: p.whiteBalance })
+        })
+        if (settings.length) await tx.table<PhotoSettings>('photoSettings').bulkPut(settings)
+      })
   }
 }
 
