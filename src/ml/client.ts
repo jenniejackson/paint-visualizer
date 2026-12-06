@@ -5,6 +5,7 @@
  * Tests can replace the worker by setting `globalThis.__PV_ML_FAKE__`
  * (see tests/e2e) so the UI can be exercised without downloading models.
  */
+import { releaseCleanup } from '../cleanup/client'
 import type { DecodeResult, MlDevice, MlRequest, MlResponse, ModelName, SegmentResult, SelectPoint } from './protocol'
 
 type DistributiveOmit<T, K extends keyof never> = T extends unknown ? Omit<T, K> : never
@@ -40,20 +41,25 @@ let worker: Worker | null = null
 const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
 let nextId = 1
 
+/** Status messages are shared; replies go to whoever asked. */
+function onMessage(msg: MlResponse) {
+  if (msg.type === 'progress') { setStatus(msg.model, { state: 'loading', loaded: msg.loaded, total: msg.total }); return }
+  if (msg.type === 'ready') { setStatus(msg.model, { state: 'ready', device: msg.device }); return }
+  if (msg.type === 'step') { setStatus(msg.model, { step: msg.text }); return }
+  const p = pending.get(msg.id)
+  if (!p) return
+  pending.delete(msg.id)
+  if (msg.type === 'result') p.resolve(msg.result)
+  else p.reject(new Error(msg.error))
+}
+
+const newWorker = () => new Worker(new URL('./ml.worker.ts', import.meta.url), { type: 'module' })
+
+/** The long-lived worker for tap-to-select. */
 function getWorker(): Worker {
   if (worker) return worker
-  worker = new Worker(new URL('./ml.worker.ts', import.meta.url), { type: 'module' })
-  worker.onmessage = (ev: MessageEvent<MlResponse>) => {
-    const msg = ev.data
-    if (msg.type === 'progress') { setStatus(msg.model, { state: 'loading', loaded: msg.loaded, total: msg.total }); return }
-    if (msg.type === 'ready') { setStatus(msg.model, { state: 'ready', device: msg.device }); return }
-    if (msg.type === 'step') { setStatus(msg.model, { step: msg.text }); return }
-    const p = pending.get(msg.id)
-    if (!p) return
-    pending.delete(msg.id)
-    if (msg.type === 'result') p.resolve(msg.result)
-    else p.reject(new Error(msg.error))
-  }
+  worker = newWorker()
+  worker.onmessage = (ev: MessageEvent<MlResponse>) => onMessage(ev.data)
   worker.onerror = (ev) => {
     ev.preventDefault()
     for (const p of pending.values()) p.reject(new Error('The detection helper stopped unexpectedly.'))
@@ -71,6 +77,35 @@ function call<T>(req: MlCall, transfer: Transferable[] = []): Promise<T> {
   const id = nextId++
   return new Promise<T>((resolve, reject) => {
     pending.set(id, { resolve: resolve as (v: unknown) => void, reject })
+    w.postMessage({ ...req, id }, transfer)
+  })
+}
+
+/** Thrown when the detection helper crashed or went silent (on phones and tablets: almost always memory). */
+export class DetectionStopped extends Error {}
+
+/** No word from detection for this long means it died without saying so (iPad Safari can do that). */
+const SILENCE_MS = 4 * 60 * 1000
+
+/**
+ * Detection runs in a worker of its own, which is closed when it's done. Closing it is the only
+ * sure way to hand back all the memory its two models used, so the next photo starts fresh
+ * instead of running out of memory on the second or third photo (iPad).
+ */
+function callDetection<T>(req: MlCall, transfer: Transferable[]): Promise<T> {
+  const fake = (globalThis as { __PV_ML_FAKE__?: Fake }).__PV_ML_FAKE__
+  if (fake) return fake.handle(req) as Promise<T>
+  const w = newWorker()
+  const id = nextId++
+  return new Promise<T>((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const finish = () => { clearTimeout(timer); pending.delete(id); w.terminate() }
+    const fail = (why: string) => { finish(); reject(new DetectionStopped(why)) }
+    const wake = () => { clearTimeout(timer); timer = setTimeout(() => fail('Detection stopped responding.'), SILENCE_MS) }
+    pending.set(id, { resolve: (v) => { finish(); resolve(v as T) }, reject: (e) => { finish(); reject(e) } })
+    w.onmessage = (ev: MessageEvent<MlResponse>) => { wake(); onMessage(ev.data) }
+    w.onerror = (ev) => { ev.preventDefault(); fail('The detection helper stopped unexpectedly.') }
+    wake()
     w.postMessage({ ...req, id }, transfer)
   })
 }
@@ -127,8 +162,10 @@ export function detectSurfaces(source: CanvasImageSource, width: number, height:
   const mid = scalePixels(source, mw, mh)
   const square = scalePixels(source, 1024, 1024)
   setStatus('segment', { step: undefined })
+  // Free the clean-up model first (it reloads when it's next used).
+  releaseCleanup()
   return withStatus('segment', () =>
-    call<SegmentResult>({ type: 'segment', input, iw, ih, mid, mw, mh, square, width, height }, [input.buffer, mid.buffer, square.buffer]))
+    callDetection<SegmentResult>({ type: 'segment', input, iw, ih, mid, mw, mh, square, width, height }, [input.buffer, mid.buffer, square.buffer]))
 }
 
 /** Get a photo ready for tap-to-select (the slow step, ~1–5 s). `key` identifies the photo version. */
