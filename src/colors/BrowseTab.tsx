@@ -1,7 +1,7 @@
 import { useDeferredValue, useMemo, useState } from 'react'
 import { DEFAULT_FILTERS, FAMILIES, filterColors, type Catalog, type CatalogColor, type Family, type Filters } from '../catalog/catalog'
 import type { Lightness } from '../color/lrv'
-import type { Temperature } from '../color/undertone'
+import { isHueFamily, type Temperature } from '../color/undertone'
 import { IconClose, IconSearch } from '../ui/icons'
 import { ChipGrid } from './ColorChip'
 
@@ -16,6 +16,12 @@ const TEMPS: { id: Temperature; label: string; hint: string }[] = [
   { id: 'neutral', label: 'Neutral', hint: 'No undertone, or a green or magenta one that sits between warm and cool' },
   { id: 'cool', label: 'Cool', hint: 'Blue-green, blue or violet undertone' },
 ]
+/** With a hue family picked, the same buttons mean warmer / middle / cooler within it. */
+const LEAN_LABELS: Record<Temperature, { label: string; hint: (fam: string) => string }> = {
+  warm: { label: 'Warmer', hint: (f) => `${f} that lean toward the warm side` },
+  neutral: { label: 'Classic', hint: (f) => `${f} that lean neither way` },
+  cool: { label: 'Cooler', hint: (f) => `${f} that lean toward the cool side` },
+}
 const FAMILY_LABEL: Record<Family, string> = {
   White: 'Whites', Neutral: 'Neutrals', Gray: 'Grays', Black: 'Blacks', Red: 'Reds',
   Orange: 'Oranges', Yellow: 'Yellows', Green: 'Greens', Blue: 'Blues', Purple: 'Purples',
@@ -54,6 +60,7 @@ export function BrowseTab({ catalog, filters, onFilters, favorites, onSelect }: 
   }
   const toggleTemp = (t: Temperature) => set({ temperatures: filters.temperatures.includes(t) ? filters.temperatures.filter((x) => x !== t) : [...filters.temperatures, t] })
   const toggleBand = (b: Lightness) => set({ bands: filters.bands.includes(b) ? filters.bands.filter((x) => x !== b) : [...filters.bands, b] })
+  const withinFamily = filters.family !== null && isHueFamily(filters.family)
   const filtered = JSON.stringify({ ...filters, query: '' }) !== JSON.stringify({ ...DEFAULT_FILTERS, query: '' })
 
   return (
@@ -100,10 +107,12 @@ export function BrowseTab({ catalog, filters, onFilters, favorites, onSelect }: 
             </button>
           ))}
         </div>
-        <div className="segmented" role="group" aria-label="Undertone">
+        <div className="segmented" role="group" aria-label={withinFamily ? `Warmer or cooler ${FAMILY_LABEL[filters.family!].toLowerCase()}` : 'Undertone'}>
           {TEMPS.map((t) => (
-            <button key={t.id} type="button" title={t.hint} aria-pressed={filters.temperatures.includes(t.id)} onClick={() => toggleTemp(t.id)}>
-              <span className={`temp-dot ${t.id}`} aria-hidden="true" />{t.label}
+            <button key={t.id} type="button"
+              title={withinFamily ? LEAN_LABELS[t.id].hint(FAMILY_LABEL[filters.family!]) : t.hint}
+              aria-pressed={filters.temperatures.includes(t.id)} onClick={() => toggleTemp(t.id)}>
+              <span className={`temp-dot ${t.id}`} aria-hidden="true" />{withinFamily ? LEAN_LABELS[t.id].label : t.label}
             </button>
           ))}
         </div>
@@ -148,7 +157,7 @@ export function BrowseTab({ catalog, filters, onFilters, favorites, onSelect }: 
         <p className="empty-note">No Behr colors match. Try fewer words, or reset the filters.</p>
       ) : (
         <>
-          <ChipGrid colors={results.slice(0, limit)} onSelect={onSelect} favorites={favorites} label="Behr colors" />
+          <ChipGrid colors={results.slice(0, limit)} onSelect={onSelect} favorites={favorites} label="Behr colors" showLean={withinFamily} />
           {results.length > limit && (
             <button type="button" className="btn show-more" onClick={() => setLimit((l) => l + PAGE * 2)}>
               Show more ({(results.length - limit).toLocaleString()} left)

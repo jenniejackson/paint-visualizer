@@ -19,7 +19,7 @@
 import { deltaE2000 } from '../color/deltaE'
 import { hexToLab, labToLch, type Lab } from '../color/lab'
 import { lightnessBand, type Lightness } from '../color/lrv'
-import { classifyUndertone, type Temperature, type Undertone } from '../color/undertone'
+import { classifyUndertone, familyLean, isHueFamily, meanHue, type FamilyLean, type Lean, type Temperature, type Undertone } from '../color/undertone'
 
 export const FAMILIES = ['White', 'Neutral', 'Gray', 'Black', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple'] as const
 export type Family = (typeof FAMILIES)[number]
@@ -47,6 +47,8 @@ export interface CatalogColor extends CatalogColorRecord {
   chroma: number
   band: Lightness
   undertone: Undertone
+  /** Warmer / cooler than the rest of its family (hue families only: reds to purples). */
+  lean?: FamilyLean
   /** Lowercased name + code without punctuation, for search. */
   searchKey: string
 }
@@ -66,13 +68,28 @@ export function buildCatalog(file: CatalogFile): Catalog {
     const { C, h } = labToLch(lab)
     return { ...c, lab, hue: h, chroma: C, band: lightnessBand(c.lrv), undertone: classifyUndertone(lab), searchKey: `${squash(c.name)} ${squash(c.code)} ${codeKey(c.code).toLowerCase()}` }
   })
+  // Each hue family's centre: the average hue of its current, clearly coloured members.
+  for (const fam of FAMILIES) {
+    if (!isHueFamily(fam)) continue
+    const members = colors.filter((c) => c.family === fam)
+    const center = meanHue(members.filter((c) => !c.retired && c.chroma >= 4).map((c) => c.hue))
+    for (const c of members) c.lean = familyLean(c.lab, fam, center)
+  }
   return { meta: file.meta, colors, byCode: new Map(colors.map((c) => [codeKey(c.code), c])) }
 }
+
+/**
+ * The Warm / Neutral / Cool filter. With a hue family picked (Reds to Purples) it
+ * means warmer / middle / cooler *within that family*, since e.g. every blue is
+ * cool in absolute terms; otherwise it means the colour's own temperature.
+ */
+const LEAN_AS_TEMPERATURE: Record<Lean, Temperature> = { warmer: 'warm', middle: 'neutral', cooler: 'cool' }
 
 export interface Filters {
   query: string
   family: Family | null
   bands: Lightness[]
+  /** See LEAN_AS_TEMPERATURE. */
   temperatures: Temperature[]
   lrvMin: number
   lrvMax: number
@@ -97,7 +114,7 @@ export function filterColors(catalog: Catalog, f: Filters): CatalogColor[] {
     if (!f.includeRetired && c.retired) return false
     if (f.family && c.family !== f.family) return false
     if (bandSet && !bandSet.has(c.band)) return false
-    if (tempSet && !tempSet.has(c.undertone.temperature)) return false
+    if (tempSet && !tempSet.has(f.family && c.lean ? LEAN_AS_TEMPERATURE[c.lean.lean] : c.undertone.temperature)) return false
     if (c.lrv < f.lrvMin || c.lrv > f.lrvMax) return false
     return words.every((w) => c.searchKey.includes(w))
   })

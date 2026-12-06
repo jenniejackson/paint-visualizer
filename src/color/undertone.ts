@@ -67,3 +67,67 @@ export function classifyUndertone(lab: Lab): Undertone {
       : `${cap(temperature)}, ${strength === 'slight' ? 'slight ' : ''}${hue} undertone`
   return { temperature, hue, strength, label }
 }
+
+/*
+ * Warmer and cooler versions *within* a hue family.
+ *
+ * Absolute temperature calls every blue cool, but people (and paint companies)
+ * also talk about warm blues and cool reds: a colour is warmer than the rest of
+ * its family when its hue leans toward the warm side of the wheel. Interior-paint
+ * usage, which this follows:
+ *   - Reds: warmer lean orange, cooler lean pink/crimson (toward blue).
+ *   - Oranges: warmer lean red, cooler lean yellow.
+ *   - Yellows: warmer lean orange/gold, cooler lean green/lemon.
+ *   - Greens: warmer lean yellow (olive, sage), cooler lean blue (mint, teal).
+ *   - Blues: warmer lean green/teal (Sherwin-Williams' "warm blues"), cooler lean violet.
+ *   - Purples: warmer lean red (plum, berry), cooler lean blue (lavender, periwinkle).
+ */
+export type HueFamily = 'Red' | 'Orange' | 'Yellow' | 'Green' | 'Blue' | 'Purple'
+export type Lean = 'warmer' | 'middle' | 'cooler'
+
+/** +1 if increasing hue angle moves toward the warm side for this family, -1 if decreasing does. */
+const WARM_DIRECTION: Record<HueFamily, 1 | -1> = { Red: 1, Orange: -1, Yellow: -1, Green: -1, Blue: -1, Purple: 1 }
+/** What a colour leans toward on each side, for labels. */
+const LEAN_TOWARD: Record<HueFamily, { warmer: string; cooler: string }> = {
+  Red: { warmer: 'orange', cooler: 'pink' },
+  Orange: { warmer: 'red', cooler: 'yellow' },
+  Yellow: { warmer: 'gold', cooler: 'green' },
+  Green: { warmer: 'yellow', cooler: 'blue' },
+  Blue: { warmer: 'green', cooler: 'violet' },
+  Purple: { warmer: 'red', cooler: 'blue' },
+}
+/** Hue difference (degrees) from the family's centre that counts as a lean. */
+export const LEAN_DEGREES = 5
+
+export const isHueFamily = (f: string): f is HueFamily => f in WARM_DIRECTION
+
+/** Signed hue difference b − a in degrees, in (−180, 180]. */
+export function hueDiff(a: number, b: number): number {
+  const d = (((b - a) % 360) + 540) % 360 - 180
+  return d === -180 ? 180 : d
+}
+
+/** Circular mean of hue angles (degrees). */
+export function meanHue(hues: number[]): number {
+  let x = 0, y = 0
+  for (const h of hues) { x += Math.cos((h * Math.PI) / 180); y += Math.sin((h * Math.PI) / 180) }
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360
+}
+
+export interface FamilyLean {
+  lean: Lean
+  /** Degrees toward the warm side (negative: toward the cool side). */
+  degrees: number
+  /** e.g. "Warmer blue, leans green" / "Classic blue". */
+  label: string
+}
+
+export function familyLean(lab: Lab, family: HueFamily, familyCenterHue: number): FamilyLean {
+  const { C, h } = labToLch(lab)
+  const name = family.toLowerCase()
+  if (C < NO_CAST_CHROMA) return { lean: 'middle', degrees: 0, label: `Classic ${name}` }
+  const degrees = WARM_DIRECTION[family] * hueDiff(familyCenterHue, h)
+  if (degrees > LEAN_DEGREES) return { lean: 'warmer', degrees, label: `Warmer ${name}, leans ${LEAN_TOWARD[family].warmer}` }
+  if (degrees < -LEAN_DEGREES) return { lean: 'cooler', degrees, label: `Cooler ${name}, leans ${LEAN_TOWARD[family].cooler}` }
+  return { lean: 'middle', degrees, label: `Classic ${name}` }
+}

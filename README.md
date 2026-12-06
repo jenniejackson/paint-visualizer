@@ -77,6 +77,8 @@ Tap **Colors** in a room to open the picker:
   Retired colors are hidden unless you turn them on under **More filters** (or search their exact code).
 - Every color is labeled with its undertone, e.g. "Warm, yellow undertone" or "Cool, slight
   blue-green undertone" (`src/color/undertone.ts`, reused later for furnishings).
+- With a hue family picked (Reds to Purples), the filter becomes **Warmer / Classic / Cooler** within
+  that family, e.g. green-leaning blues are warmer and violet-leaning blues cooler.
 - Open a color to see its LRV, hex, undertone and family, plus a paint-card strip of lighter and darker Behr
   colors in the same hue. **Find similar** sends it to Match.
 - **Match**: type any hex, or tap **Pick from photo** and tap the photo, to get the 5 closest Behr
