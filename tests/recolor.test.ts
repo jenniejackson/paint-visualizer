@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { recolorInto, regionStats, SHEENS, type Sheen } from '../src/color/recolor'
+import { NEUTRAL_SCENE, recolorInto, regionStats, sceneLight, SHEENS, type SceneLight, type Sheen } from '../src/color/recolor'
 import { deltaE2000 } from '../src/color/deltaE'
 import { hexToLab, parseHex, rgbToLab, type RGB8 } from '../src/color/lab'
 import { PaintRenderer } from '../src/render/renderer'
@@ -103,5 +103,49 @@ describe('paint renderer', () => {
     expect(out[10 * 4 + 3]).toBeLessThan(255)
     expect(out[18 * 4 + 3]).toBe(0) // outside: see-through
     expect(deltaE2000(rgbToLab(at(out, 10)), hexToLab('#2e86c1'))).toBeLessThan(2)
+  })
+})
+
+describe('scene light', () => {
+  /** A 40×40 photo: mostly `base`, with a 6% patch of `bright` (its whitest surface) and a blown-out window. */
+  const room = (base: RGB8, bright: RGB8) => {
+    const px: RGB8[] = []
+    for (let i = 0; i < 1600; i++) px.push(i < 96 ? bright : i < 140 ? [255, 255, 255] : base)
+    return img(px)
+  }
+
+  it('reads a dim photo as dim, ignoring blown-out windows', () => {
+    const s = sceneLight(room(gray(110), gray(190)))
+    // A white surface at sRGB 190 is Y ≈ 0.51, about 0.6 of a chip white.
+    expect(s.exposure).toBeGreaterThan(0.55)
+    expect(s.exposure).toBeLessThan(0.66)
+  })
+
+  it('leaves a well exposed photo at chip brightness and never goes below the floor', () => {
+    expect(sceneLight(room(gray(150), gray(245))).exposure).toBe(1)
+    expect(sceneLight(room(gray(20), gray(40))).exposure).toBe(0.5)
+  })
+
+  it('picks up a warm light gently and keeps brightness', () => {
+    const { tint } = sceneLight(room(gray(110), [205, 185, 150]))
+    expect(tint[0]).toBeGreaterThan(1)
+    expect(tint[2]).toBeLessThan(1)
+    expect(tint[2]).toBeGreaterThanOrEqual(0.87)
+    expect(0.2126 * tint[0] + 0.7152 * tint[1] + 0.0722 * tint[2]).toBeCloseTo(1, 5)
+  })
+
+  it('makes white paint in a dim photo as bright as the room’s own whites, not brighter', () => {
+    const src = room(gray(110), gray(190))
+    const mask = new Uint8Array(1600).fill(255, 200, 600)
+    const scene: SceneLight = sceneLight(src)
+    const run = (sc: SceneLight) => {
+      const out = src.slice()
+      recolorInto(src, out, 40, mask, { target: hexToLab('#f4f2ea'), sheen: 'eggshell', stats: regionStats(src, mask), scene: sc })
+      return rgbToLab(at(out, 300)).L
+    }
+    const before = run(NEUTRAL_SCENE), after = run(scene)
+    const roomWhite = rgbToLab(gray(190)).L
+    expect(before).toBeGreaterThan(94)
+    expect(Math.abs(after - roomWhite)).toBeLessThan(4)
   })
 })

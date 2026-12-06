@@ -22,7 +22,14 @@
  * 4. Sheen. Glossier finishes show slightly more contrast and a faint,
  *    desaturated highlight where the wall already catches light. Flat hides
  *    texture a little. Deliberately subtle.
- * 5. Blend through the (feathered) mask.
+ * 5. Scene light. A paint chip's colour is how it looks under bright, neutral
+ *    light. In a photo the same paint is only as bright as the room's light and
+ *    the camera's exposure allow, so a white chip rendered at full chip
+ *    brightness glows. `sceneLight` estimates how bright a white surface
+ *    actually is in this photo (from its brightest unclipped surfaces) and the
+ *    colour of the light; paint is scaled to that exposure and takes on part of
+ *    the light's tint, like the real surfaces around it.
+ * 6. Blend through the (feathered) mask.
  */
 import { SRGB8_TO_LINEAR, luminance } from './srgb'
 import { hexToLab, type Lab } from './lab'
@@ -93,22 +100,100 @@ export function regionStats(pixels: Uint8ClampedArray, mask: Uint8Array | null):
   return { meanY: Math.exp(sum / weight), weight: weight / 255 }
 }
 
+/** How a white surface looks in this photo. */
+export interface SceneLight {
+  /** Paint brightness scale for this photo's exposure (1 = chip brightness). */
+  exposure: number
+  /** Per-channel tint of the room's light, luminance-normalised (1,1,1 = neutral). */
+  tint: [number, number, number]
+}
+
+export const NEUTRAL_SCENE: SceneLight = { exposure: 1, tint: [1, 1, 1] }
+
+/** Luminance of a typical white painted surface under full light (about L* 94). */
+const WHITE_SURFACE_Y = 0.85
+/** Never darken paint below this share of chip brightness (very dark photos are usually lit by a lamp or window that the paint would also catch). */
+const MIN_EXPOSURE = 0.5
+/** How much of the room light's tint the paint takes on, and how strong a tint can be. */
+const TINT_STRENGTH = 0.6
+const MAX_TINT = 0.12
+
+/**
+ * Estimate the photo's white level and light colour from its brightest surfaces
+ * that aren't blown out (windows and lamps usually clip, so they're skipped).
+ */
+export function sceneLight(pixels: Uint8ClampedArray): SceneLight {
+  const BINS = 1024
+  const hist = new Uint32Array(BINS)
+  const n = pixels.length / 4
+  const step = n > 400_000 ? 3 : 1
+  let count = 0
+  for (let i = 0; i < n; i += step) {
+    const p = i * 4
+    const r = pixels[p], g = pixels[p + 1], b = pixels[p + 2]
+    if (r >= 250 || g >= 250 || b >= 250) continue
+    const y = luminance(SRGB8_TO_LINEAR[r], SRGB8_TO_LINEAR[g], SRGB8_TO_LINEAR[b])
+    hist[Math.min(BINS - 1, (y * BINS) | 0)]++
+    count++
+  }
+  if (count < 100) return NEUTRAL_SCENE
+  const binAt = (q: number) => {
+    let acc = 0
+    for (let k = 0; k < BINS; k++) { acc += hist[k]; if (acc >= q * count) return k }
+    return BINS - 1
+  }
+  const lo = binAt(0.95), mid = binAt(0.97), hi = binAt(0.995)
+  const white = (mid + 0.5) / BINS
+  // Light colour: average of the bright band, normalised to luminance 1.
+  let sr = 0, sg = 0, sb = 0, m = 0
+  for (let i = 0; i < n; i += step) {
+    const p = i * 4
+    const r = pixels[p], g = pixels[p + 1], b = pixels[p + 2]
+    if (r >= 250 || g >= 250 || b >= 250) continue
+    const lr = SRGB8_TO_LINEAR[r], lg = SRGB8_TO_LINEAR[g], lb = SRGB8_TO_LINEAR[b]
+    const k = (luminance(lr, lg, lb) * BINS) | 0
+    if (k < lo || k > hi) continue
+    sr += lr; sg += lg; sb += lb; m++
+  }
+  let tint: [number, number, number] = [1, 1, 1]
+  if (m > 0) {
+    const Y = luminance(sr, sg, sb) / m
+    if (Y > 1e-4) {
+      const t = (c: number) => {
+        const raw = c / m / Y
+        const v = 1 + (raw - 1) * TINT_STRENGTH
+        return Math.min(1 + MAX_TINT, Math.max(1 - MAX_TINT, v))
+      }
+      const r = t(sr), g = t(sg), b = t(sb)
+      const norm = luminance(r, g, b)
+      tint = [r / norm, g / norm, b / norm]
+    }
+  }
+  return { exposure: Math.min(1, Math.max(MIN_EXPOSURE, white / WHITE_SURFACE_Y)), tint }
+}
+
 export interface RecolorParams {
   target: Lab
   sheen: Sheen
   stats: RegionStats
+  /** The photo's light (default: chip brightness, neutral light). */
+  scene?: SceneLight
 }
 
 /** Precomputed constants for the per-pixel loop. */
-function prepare({ target, sheen, stats }: RecolorParams) {
+function prepare({ target, sheen, stats, scene = NEUTRAL_SCENE }: RecolorParams) {
   const { contrast, spec } = SHEEN_PARAMS[sheen]
-  const Lt = Math.max(0.5, target.L)
-  const Yt = lToY(Lt)
+  const k = scene.exposure
+  // The paint's typical brightness in this photo: the chip's, scaled to the photo's exposure.
+  const Yt = lToY(Math.max(0.5, target.L)) * k
+  const Lt = yToL(Yt)
   // Very dark sources: their shading ratios are noisy; damp them a little.
   const damp = stats.meanY < 0.03 ? 0.85 : stats.meanY < 0.06 ? 0.93 : 1
   // Highlights approach (never reach) this luminance, so they keep some detail.
-  const Ymax = Math.min(1, Math.max(0.97, Yt + 0.02))
-  return { Lt, Yt, Ymax, at: target.a, bt: target.b, gamma: contrast * damp, spec, invMean: 1 / Math.max(stats.meanY, 1e-4) }
+  // It follows the exposure, so a white in a dim photo doesn't glow.
+  const Ymax = Math.min(1, Math.max(Math.min(0.97, k * 1.1), Yt + 0.02))
+  const [tr, tg, tb] = scene.tint
+  return { Lt, Yt, Ymax, at: target.a, bt: target.b, gamma: contrast * damp, spec, invMean: 1 / Math.max(stats.meanY, 1e-4), tr, tg, tb }
 }
 
 /**
@@ -128,7 +213,7 @@ export function recolorInto(
   rect?: { x0: number; y0: number; x1: number; y1: number },
   transparent = false,
 ): void {
-  const { Lt, Yt, Ymax, at, bt, gamma, spec, invMean } = prepare(params)
+  const { Lt, Yt, Ymax, at, bt, gamma, spec, invMean, tr, tg, tb } = prepare(params)
   const room = Ymax - Yt
   const height = source.length / 4 / width
   const x0 = rect?.x0 ?? 0, x1 = rect?.x1 ?? width, y0 = rect?.y0 ?? 0, y1 = rect?.y1 ?? height
@@ -160,9 +245,9 @@ export function recolorInto(
       const fz = fy - (bt * s) / 200
       const X = (fx ** 3 > EPS ? fx ** 3 : (116 * fx - 16) / KAPPA) * XN
       const Z = (fz ** 3 > EPS ? fz ** 3 : (116 * fz - 16) / KAPPA) * ZN
-      const r = toSrgb8(3.2404542 * X - 1.5371385 * Yn - 0.4985314 * Z)
-      const g = toSrgb8(-0.969266 * X + 1.8760108 * Yn + 0.041556 * Z)
-      const b = toSrgb8(0.0556434 * X - 0.2040259 * Yn + 1.0572252 * Z)
+      const r = toSrgb8((3.2404542 * X - 1.5371385 * Yn - 0.4985314 * Z) * tr)
+      const g = toSrgb8((-0.969266 * X + 1.8760108 * Yn + 0.041556 * Z) * tg)
+      const b = toSrgb8((0.0556434 * X - 0.2040259 * Yn + 1.0572252 * Z) * tb)
       if (m === 255) {
         out[p] = r; out[p + 1] = g; out[p + 2] = b
       } else if (transparent) {

@@ -197,7 +197,12 @@ How the recoloring works: it keeps the photo's lighting. Each pixel's brightness
 surface's typical brightness (its shading) is carried over to the new color in linear light, then
 the color (a*, b* in CIELAB) is replaced with the paint's. That's what keeps shadows, highlights and
 texture, and makes painting over a dark wall believable. Highlights roll off instead of clipping, and
-mask edges are softened slightly. Details: `src/color/recolor.ts`.
+mask edges are softened slightly. Paint is also matched to the photo's exposure: a paint chip shows
+the color in bright, even light, but in a photo a white wall is only as bright as the room's light
+allows. The app finds how bright the photo's own white surfaces are (ignoring blown-out windows and
+lamps) and scales the paint to match, so white trim looks like the white counters and ceilings
+around it instead of glowing. Paint also takes on a little of the room light's tint. Details:
+`src/color/recolor.ts`.
 
 ### Schemes, compare, final room view and shopping list
 Tap **Schemes** in a room.
