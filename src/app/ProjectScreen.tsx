@@ -32,6 +32,7 @@ import { SuggestionsPanel, type Assignment } from '../paint/SuggestionsPanel'
 import { DetectStatus } from '../paint/DetectStatus'
 import { PAINTED_BY_DEFAULT, REGION_KINDS, REGION_LABELS, REGION_TINTS, type RegionKind } from '../ml/regions'
 import { useTapSelect } from '../ml/useTapSelect'
+import { pieceAt, pieceKind, pieceMask } from '../ml/relabel'
 import { downloadText, useModelStatus } from '../ml/useModelStatus'
 import { drawMaskOverlay } from '../ui/maskOverlay'
 
@@ -207,13 +208,20 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       return next
     })
   }, [detected, surfaces])
+  // Tap-to-fix: the piece of the photo last tapped while reviewing, and what it's in now.
+  const [tappedPiece, setTappedPiece] = useState<Uint8Array | null>(null)
+  useEffect(() => { if (panel !== 'detect') setTappedPiece(null) }, [panel])
+  useEffect(() => setTappedPiece(null), [photo.id, detection.record?.createdAt])
+  const tappedKind = useMemo(() => (tappedPiece && detected ? pieceKind(detected, tappedPiece) : null), [tappedPiece, detected])
+  const fixing = panel === 'detect' && !!detection.pieces && !!detected
   const suggestOverlay = useMemo(() => {
     if (panel !== 'detect' || !detected || !image) return null
     const layers = detected
-      .filter((m) => (assignment[m.kind] ?? 'none') !== 'none' || focusRegion === m.kind)
+      .filter((m) => (assignment[m.kind] ?? 'none') !== 'none' || focusRegion === m.kind || (tappedPiece && tappedKind === m.kind))
       .map((m) => ({ data: m.data, tint: REGION_TINTS[m.kind], alpha: focusRegion && focusRegion !== m.kind ? 0.12 : 0.45, outline: focusRegion === m.kind }))
+    if (tappedPiece) layers.push({ data: tappedPiece, tint: [255, 255, 255] as [number, number, number], alpha: 0.3, outline: true })
     return drawMaskOverlay(layers, image.base.width, image.base.height)
-  }, [panel, detected, assignment, focusRegion, image])
+  }, [panel, detected, assignment, focusRegion, image, tappedPiece, tappedKind])
   // Masks for surfaces created by "Use these" are added once those surfaces reach the paint state.
   const pendingNew = useRef<{ surfaceId: string; data: Uint8Array }[]>([])
   useEffect(() => {
@@ -323,6 +331,11 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
   const onTap = useCallback(
     (p: Point, scale: number) => {
       if (!image) return
+      if (fixing && detection.pieces) {
+        const id = pieceAt(detection.pieces, image.base.width, image.base.height, p.x, p.y)
+        setTappedPiece(id < 0 ? null : pieceMask(detection.pieces, image.base.width, image.base.height, id))
+        return
+      }
       if (picking) return pickColor(p)
       if (selectingTool) return addSelectPoint(p, selectInclude)
       if (shaping) {
@@ -344,7 +357,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       setWbMessage(null)
       void repo.setWhiteBalance(photo.id, { mode: 'sample', gains: res.gains, enabled: true, samplePoint: { x: p.x, y: p.y } })
     },
-    [image, photo.id, picking, pickColor, shaping, shape, finishShape, selectingTool, addSelectPoint, selectInclude],
+    [image, photo.id, picking, pickColor, shaping, shape, finishShape, selectingTool, addSelectPoint, selectInclude, fixing, detection.pieces],
   )
 
   // Brush and eraser.
@@ -543,7 +556,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           source={source}
           imageSize={image ? { width: image.base.width, height: image.base.height } : null}
           version={(image?.version ?? 0) * 1000 + (after ? 1 : 0)}
-          onTap={sampling || shaping || selectingTool ? onTap : undefined}
+          onTap={sampling || shaping || selectingTool || fixing ? onTap : undefined}
           pointerTool={pointerTool}
           onHover={brushing ? onHover : undefined}
           beforeSource={before}
@@ -557,7 +570,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
             : undefined
           }
           drawOverlay={drawOverlay}
-          cursor={sampling || shaping || selectingTool ? 'crosshair' : brushing ? 'none' : undefined}
+          cursor={sampling || shaping || selectingTool ? 'crosshair' : fixing ? 'pointer' : brushing ? 'none' : undefined}
           label={`Photo: ${photo.name}`}
         />
         {compare && hasPaint && !showBefore && <SplitDivider split={split} onSplit={setSplit} />}
@@ -669,6 +682,13 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           onDismiss={() => { void repo.setDetectionStatus(photo.id, 'dismissed'); setFocusRegion(null); openPanel(null) }}
           onRedetect={detection.run}
           running={detection.running}
+          canFix={!!detection.pieces}
+          tapped={tappedPiece ? { kind: tappedKind } : null}
+          onFix={(kind) => {
+            if (!tappedPiece) return
+            detection.relabel(tappedPiece, kind)
+          }}
+          onUntap={() => setTappedPiece(null)}
           onClose={() => { setFocusRegion(null); openPanel(null) }}
         />
       )}

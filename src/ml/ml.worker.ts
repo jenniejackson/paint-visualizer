@@ -1,13 +1,17 @@
 /**
  * In-browser models, run off the main thread with Transformers.js:
- * - SegFormer (ADE20K) to suggest walls, ceiling, doors and more.
+ * - Detection: SegFormer-B5 (ADE20K) names things, Segment Anything 2.1
+ *   outlines them (see sharp.ts); walls, ceiling, doors and more are suggested.
  * - SlimSAM (Segment Anything) for tap-to-select.
  *
  * Uses WebGPU when the device has it, otherwise WebAssembly (slower). Model
  * files are downloaded on first use and kept in the browser's cache.
  */
 import { AutoProcessor, env, RawImage, SamModel, SegformerForSemanticSegmentation, Tensor, type ProgressInfo } from '@huggingface/transformers'
-import { analyze } from './analyze'
+import { analyze, classProbability, groupProbabilities, MIRROR_CLASS } from './analyze'
+import { analyzeSharp } from './sharp'
+import { outlinePhoto } from './outlines'
+import { resizeFloat } from '../mask/refine'
 import { bestMask, selectionMask } from './selectMask'
 import { SEGMENT_MODEL, SELECT_MODEL, type MlDevice, type MlRequest, type MlResponse, type ModelName } from './protocol'
 
@@ -36,8 +40,7 @@ function detectDevice(): Promise<MlDevice> {
 /** Once WebGPU fails for a model, use WebAssembly for it from then on. */
 const forceWasm = new Set<ModelName>()
 
-function progressFor(model: ModelName) {
-  const files = new Map<string, { loaded: number; total: number }>()
+function progressFor(model: ModelName, files = new Map<string, { loaded: number; total: number }>()) {
   return (p: ProgressInfo) => {
     if (p.status === 'progress') {
       files.set(p.file, { loaded: p.loaded, total: p.total })
@@ -50,6 +53,13 @@ function progressFor(model: ModelName) {
 
 // ----- SegFormer ------------------------------------------------------------
 
+/** Detection downloads two models; progress covers both. */
+const segmentFiles = new Map<string, { loaded: number; total: number }>()
+const segmentProgress = progressFor('segment', segmentFiles)
+const step = (text: string) => post({ type: 'step', model: 'segment', text })
+/** Prompt points: a 20 × 20 grid (most are skipped, being inside an outline already found). */
+const OUTLINE_GRID = 20
+
 type SegModel = Awaited<ReturnType<typeof SegformerForSemanticSegmentation.from_pretrained>>
 let segModel: Promise<{ model: SegModel; device: MlDevice }> | null = null
 let segIdle: ReturnType<typeof setTimeout> | undefined
@@ -60,7 +70,7 @@ function loadSegment() {
     const load = (gpu: boolean) => SegformerForSemanticSegmentation.from_pretrained(SEGMENT_MODEL, {
       device: gpu ? 'webgpu' : 'wasm',
       dtype: gpu ? 'fp16' : 'q8',
-      progress_callback: progressFor('segment'),
+      progress_callback: segmentProgress,
     })
     let gpu = dev.kind === 'webgpu' && dev.f16 && !forceWasm.has('segment')
     let model: SegModel
@@ -94,6 +104,7 @@ function pixelValues(rgba: Uint8ClampedArray, w: number, h: number): Tensor {
 
 async function runSegment(req: Extract<MlRequest, { type: 'segment' }>) {
   clearTimeout(segIdle)
+  step('Naming what’s in the photo')
   let loaded = await loadSegment()
   let out: { logits: Tensor }
   try {
@@ -109,11 +120,28 @@ async function runSegment(req: Extract<MlRequest, { type: 'segment' }>) {
   const [, numClasses, lh, lw] = out.logits.dims as number[]
   // fp16 models (WebGPU) return half floats.
   const logits = out.logits.to('float32').data as Float32Array
-  const result = analyze({ logits, numClasses, lw, lh, mid: req.mid, mw: req.mw, mh: req.mh, width: req.width, height: req.height })
   out.logits.dispose?.()
-  // Free the model's memory when it hasn't been used for a while (it's only needed once per photo).
-  segIdle = setTimeout(() => void disposeSegment(), 45_000)
-  return { result, device: loaded.device }
+  // The naming model is big and only needed once per photo: free it before outlining.
+  await disposeSegment()
+
+  // Outline with Segment Anything; if that isn't possible on this device, use the naming model's own (rougher) edges.
+  try {
+    const dev = await detectDevice()
+    const r = await outlinePhoto(req.square, {
+      gpu: dev.kind === 'webgpu' && !forceWasm.has('segment'), f16: dev.f16, grid: OUTLINE_GRID,
+      progress: segmentProgress, onStep: step,
+    })
+    step('Putting it together')
+    const probs = groupProbabilities(logits, numClasses, lw * lh).map((p) => resizeFloat(p, lw, lh, req.mw, req.mh))
+    const mirror = resizeFloat(classProbability(logits, numClasses, lw * lh, MIRROR_CLASS), lw, lh, req.mw, req.mh)
+    const result = analyzeSharp({ probs, mirror, mid: req.mid, mw: req.mw, mh: req.mh, width: req.width, height: req.height, candidates: r.candidates, keepPieces: true })
+    return { result, pieces: { width: req.mw, height: req.mh, data: result.pieceMap! }, device: loaded.device }
+  } catch (err) {
+    console.warn('Outlining failed; using the room model’s own edges', err)
+    step('Putting it together')
+    const result = analyze({ logits, numClasses, lw, lh, mid: req.mid, mw: req.mw, mh: req.mh, width: req.width, height: req.height })
+    return { result, pieces: undefined, device: loaded.device }
+  }
 }
 
 async function disposeSegment() {
@@ -238,9 +266,10 @@ self.onmessage = async (ev: MessageEvent<MlRequest>) => {
   try {
     switch (req.type) {
       case 'segment': {
-        const { result, device } = await runSegment(req)
+        const { result, pieces, device } = await runSegment(req)
         const regions = result.regions.map((r) => ({ kind: r.kind, area: r.area, mask: r.mask }))
-        post({ type: 'result', id: req.id, result: { regions, trim: result.trim, device } }, regions.map((r) => r.mask.buffer))
+        post({ type: 'result', id: req.id, result: { regions, trim: result.trim, device, pieces } },
+          [...regions.map((r) => r.mask.buffer), ...(pieces ? [pieces.data.buffer] : [])])
         break
       }
       case 'select:image':

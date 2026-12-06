@@ -187,8 +187,8 @@ describe('tap-to-select masks', () => {
 
 describe('model input sizes', () => {
   it('uses a 512 short side and caps panoramas', () => {
-    expect(segmentInputSize(2048, 1536)).toEqual([683, 512])
-    expect(segmentInputSize(4096, 1000)).toEqual([1024, 250])
+    expect(segmentInputSize(2048, 1536)).toEqual([853, 640])
+    expect(segmentInputSize(4096, 1000)).toEqual([1280, 313])
     expect(fitLong(2048, 1536, 1024)).toEqual([1024, 768])
     expect(fitLong(800, 600, 1024)).toEqual([800, 600])
   })

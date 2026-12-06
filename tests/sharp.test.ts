@@ -130,3 +130,27 @@ describe('Segment Anything pieces named by SegFormer', () => {
     expect(straight / rows).toBeGreaterThan(0.98)
   })
 })
+
+describe('tap-to-fix', () => {
+  it('moves a tapped piece to another region, or out of all of them', async () => {
+    const { pieceAt, pieceMask, pieceKind, relabelPiece } = await import('../src/ml/relabel')
+    const { encodeLabels, decodeLabels } = await import('../src/mask/rle')
+    // Pieces at 4 × 2: left half piece 0, right half piece 1, bottom-right corner uncovered.
+    const data = Int32Array.from([0, 0, 1, 1, 0, 0, 1, -1])
+    expect([...decodeLabels(encodeLabels(data), 8)]).toEqual([...data])
+    const pieces = { width: 4, height: 2, data }
+    const w = 8, h = 4
+    expect(pieceAt(pieces, w, h, 1, 1)).toBe(0)
+    expect(pieceAt(pieces, w, h, 7, 3)).toBe(-1)
+    const right = pieceMask(pieces, w, h, 1)
+    expect(right.filter((v) => v).length).toBe(12)
+    const walls = { kind: 'walls' as const, area: 1, data: new Uint8Array(w * h).fill(255) }
+    expect(pieceKind([walls], right)).toBe('walls')
+    const fixed = relabelPiece([walls], right, 'ceiling')
+    expect(fixed.map((m) => m.kind)).toEqual(['walls', 'ceiling'])
+    expect(fixed[1].area).toBeCloseTo(12 / 32)
+    expect(fixed[0].data[0 * w + 7]).toBe(0)
+    const none = relabelPiece([walls], right, null)
+    expect(none[0].area).toBeCloseTo(20 / 32)
+  })
+})

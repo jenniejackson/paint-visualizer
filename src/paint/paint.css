@@ -175,6 +175,19 @@
 .suggest-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 4px; }
 .suggest-actions .link-btn { margin-left: auto; }
 
+/* Tap-to-fix: what the tapped piece of the photo is. */
+.fix-box { margin-top: 12px; padding: 10px; border-radius: 10px; background: var(--surface-2); box-shadow: 0 0 0 2px var(--text); }
+.fix-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.fix-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
+.fix-option {
+  display: flex; align-items: center; gap: 8px; min-height: var(--tap); padding: 4px 10px 4px 6px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text);
+  font: inherit; font-size: 0.9rem; text-align: left; cursor: pointer; touch-action: manipulation;
+}
+.fix-option .suggestion-key { width: 22px; height: 22px; }
+.fix-option[aria-pressed='true'] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); font-weight: 600; }
+.fix-none { --tint: var(--muted); background: none; box-shadow: inset 0 0 0 2px var(--muted); }
+
 /* Progress card while detecting. */
 .detect-card {
   position: absolute; top: 12px; left: 12px; right: 12px; max-width: 420px;

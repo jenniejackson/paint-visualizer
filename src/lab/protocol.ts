@@ -5,7 +5,7 @@ import type { TrimResult } from '../ml/analyze'
 /** SegFormer-B5 fine-tuned on ADE20K at 640 px: the largest SegFormer. ~172 MB with WebGPU (fp16), ~90 MB otherwise (8-bit). */
 export const NAME_MODEL = 'Xenova/segformer-b5-finetuned-ade-640-640'
 /** Segment Anything 2.1, tiny: ~67 MB image encoder with WebGPU (fp16, ~53 MB 8-bit otherwise) + ~21 MB prompt decoder. */
-export const OUTLINE_MODEL = 'onnx-community/sam2.1-hiera-tiny-ONNX'
+export { OUTLINE_MODEL } from '../ml/protocol'
 
 export interface LabRun {
   type: 'run'

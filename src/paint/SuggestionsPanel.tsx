@@ -25,7 +25,16 @@ interface Props {
   onRedetect: () => void
   running: boolean
   onClose: () => void
+  /** Tap-to-fix is possible (the detection kept its outlined pieces). */
+  canFix: boolean
+  /** The piece last tapped on the photo, and what it's in now. */
+  tapped: { kind: RegionKind | null } | null
+  onFix: (kind: RegionKind | null) => void
+  onUntap: () => void
 }
+
+/** What a tapped piece can be changed to, in the order people look for them. */
+const FIX_KINDS: RegionKind[] = ['walls', 'ceiling', 'trim', 'door', 'cabinets', 'floor', 'window']
 
 const TRIM_MISSING: Record<Exclude<TrimResult, { found: true }>['reason'], string> = {
   'same-color': "The trim looks the same color as the walls, so it can't be told apart. Open Trim and use Select to tap each piece.",
@@ -46,9 +55,34 @@ export function SuggestionsPanel(p: Props) {
       </div>
       <div className="panel-body">
         <p className="paint-intro">
-          Choose what each area is painted as, then tap <strong>Use these</strong>. You can tidy any edge afterward with
-          Brush, Eraser or Select.
+          Choose what each area is painted as, then tap <strong>Use these</strong>.
+          {p.canFix
+            ? <> Something named wrong? <strong>Tap it on the photo</strong> to change it.</>
+            : <> You can tidy any edge afterward with Brush, Eraser or Select.</>}
         </p>
+        {p.tapped && (
+          <div className="fix-box" role="group" aria-label="Change the tapped area">
+            <div className="fix-head">
+              <span className="suggestion-name">This area is</span>
+              <button type="button" className="link-btn" onClick={p.onUntap}>Done</button>
+            </div>
+            <div className="fix-options">
+              {FIX_KINDS.map((k) => {
+                const [r, g, b] = REGION_TINTS[k]
+                return (
+                  <button key={k} type="button" className="fix-option" aria-pressed={p.tapped!.kind === k} onClick={() => p.onFix(k)}>
+                    <span className="suggestion-key" style={{ '--tint': `rgb(${r} ${g} ${b})` } as React.CSSProperties} aria-hidden="true" />
+                    {REGION_LABELS[k]}
+                  </button>
+                )
+              })}
+              <button type="button" className="fix-option" aria-pressed={p.tapped.kind === null} onClick={() => p.onFix(null)}>
+                <span className="suggestion-key fix-none" aria-hidden="true" />
+                None of these
+              </button>
+            </div>
+          </div>
+        )}
         {p.masks.length === 0 ? (
           <p className="suggest-empty">Nothing paintable was found in this photo. Mark surfaces with the Brush or Select tools instead.</p>
         ) : (

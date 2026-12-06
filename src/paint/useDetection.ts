@@ -7,7 +7,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import type { Detection, Photo } from '../projects/db'
 import { repo } from '../projects/repo'
-import { decodeMask } from '../mask'
+import { decodeLabels, decodeMask } from '../mask'
+import { relabelPiece, type Pieces } from '../ml/relabel'
 import { detectSurfaces } from '../ml/client'
 import type { PhotoImage } from '../photo/usePhotoImage'
 import type { PaintController } from './controller'
@@ -25,6 +26,10 @@ export interface DetectionState {
   running: boolean
   error: string | null
   run: () => void
+  /** Outlined pieces, for tap-to-fix (null for older detections). */
+  pieces: Pieces | null
+  /** Move a piece (a full-size 0/255 mask of it) to another region, or to none. */
+  relabel: (piece: Uint8Array, kind: RegionKind | null) => void
 }
 
 export function useDetection(photo: Photo, image: PhotoImage | null, paint: PaintController | null, canAutoRun: boolean, onFinished: () => void): DetectionState {
@@ -39,7 +44,7 @@ export function useDetection(photo: Photo, image: PhotoImage | null, paint: Pain
     const { width, height } = image.base
     detectSurfaces(image.display, width, height)
       .then(async (r) => {
-        await repo.saveDetection(photo.id, { width, height, regions: r.regions, trim: r.trim })
+        await repo.saveDetection(photo.id, { width, height, regions: r.regions, trim: r.trim, pieces: r.pieces })
         onFinished()
       })
       .catch((err: unknown) => {
@@ -67,5 +72,16 @@ export function useDetection(photo: Photo, image: PhotoImage | null, paint: Pain
     return record.regions.map((r) => ({ kind: r.kind, area: r.area, data: decodeMask(r.rle, record.width, record.height).data }))
   }, [record, image])
 
-  return { record, masks, running, error, run }
+  const pieces = useMemo(() => {
+    const p = record?.pieces
+    return p ? { width: p.width, height: p.height, data: decodeLabels(p.rle, p.width * p.height) } : null
+  }, [record])
+
+  const relabel = useCallback((piece: Uint8Array, kind: RegionKind | null) => {
+    if (!masks || !record) return
+    const next = relabelPiece(masks, piece, kind)
+    void repo.updateDetectionRegions(photo.id, record.width, record.height, next.map((m) => ({ kind: m.kind, area: m.area, mask: m.data })))
+  }, [masks, record, photo.id])
+
+  return { record, masks, running, error, run, pieces, relabel }
 }
