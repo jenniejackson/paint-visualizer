@@ -99,18 +99,29 @@ function PhotoThumb({ photo, active, onSelect }: { photo: Photo; active: boolean
 let colorUi: { open: boolean; tab: ColorTab; hex: string } = { open: false, tab: 'browse', hex: '' }
 
 function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => void }) {
-  const { image, error } = usePhotoImage(photo)
+  // `undefined` while loading; `{ wb: undefined }` once loaded if the step hasn't been done yet.
+  const wbRow = useLiveQuery(async () => ({ wb: await repo.getWhiteBalance(photo.id) }), [photo.id])
+  const wb = wbRow?.wb
+  const { image, error } = usePhotoImage(photo, wb)
   const viewer = useRef<ViewerHandle>(null)
-  const wb = photo.whiteBalance
-  const [wbOpen, setWbOpen] = useState(wb === undefined)
+  const [wbOpenState, setWbOpen] = useState<boolean | null>(null)
+  // When the settings first load, open the panel if the step hasn't been done yet.
+  const wbLoaded = wbRow !== undefined
+  const wbStepPending = wbLoaded && wb === undefined
+  useEffect(() => {
+    if (wbLoaded) setWbOpen((open) => open ?? wbStepPending)
+  }, [wbLoaded, wbStepPending])
+  const wbOpen = wbOpenState ?? wbStepPending
   const [wbMessage, setWbMessage] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [colorsOpen, setColorsOpen] = useState(colorUi.open && wb !== undefined)
+  const [colorsOpenState, setColorsOpen] = useState(colorUi.open)
+  // The white-balance step (e.g. for a new photo) takes the space while it's open.
+  const colorsOpen = colorsOpenState && !wbOpen
   const [colorTab, setColorTab] = useState<ColorTab>(colorUi.tab)
   const [matchHex, setMatchHex] = useState(colorUi.hex)
   const [picking, setPicking] = useState(false)
   const [pickPoint, setPickPoint] = useState<Point | null>(null)
-  useEffect(() => { colorUi = { open: colorsOpen, tab: colorTab, hex: matchHex } }, [colorsOpen, colorTab, matchHex])
+  useEffect(() => { colorUi = { open: colorsOpenState, tab: colorTab, hex: matchHex } }, [colorsOpenState, colorTab, matchHex])
 
   const openColors = () => { setWbOpen(false); setColorsOpen(true) }
   const pickColor = useCallback(

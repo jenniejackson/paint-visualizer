@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import Dexie from 'dexie'
 import { PaintDB } from '../src/projects/db'
 import { MAX_RECENTS, makeRepo } from '../src/projects/repo'
 
@@ -33,12 +34,37 @@ describe('project storage', () => {
   it('adds photos, saves white balance and bumps updatedAt', async () => {
     const p = await repo.createProject('Kitchen')
     const photo = await repo.addPhoto(photoInput(p.id))
-    expect(photo.whiteBalance).toBeUndefined()
+    expect(await repo.getWhiteBalance(photo.id)).toBeUndefined()
     await repo.setWhiteBalance(photo.id, { mode: 'sample', gains: [1.1, 1, 0.9], enabled: true })
-    const saved = await db.photos.get(photo.id)
-    expect(saved?.whiteBalance).toEqual({ mode: 'sample', gains: [1.1, 1, 0.9], enabled: true })
+    expect(await repo.getWhiteBalance(photo.id)).toEqual({ mode: 'sample', gains: [1.1, 1, 0.9], enabled: true })
     expect((await db.projects.get(p.id))!.updatedAt).toBeGreaterThanOrEqual(p.updatedAt)
     expect(await repo.listPhotos(p.id)).toHaveLength(1)
+  })
+
+  it('never rewrites the photo record (Safari corrupts re-saved Blobs)', async () => {
+    const p = await repo.createProject('Bath')
+    const photo = await repo.addPhoto(photoInput(p.id))
+    const writes: string[] = []
+    db.photos.hook('updating', () => { writes.push('update') })
+    db.photos.hook('creating', () => { writes.push('create') })
+    await repo.setWhiteBalance(photo.id, { mode: 'auto', gains: [1, 1, 1], enabled: true })
+    await repo.setWhiteBalance(photo.id, { mode: 'auto', gains: [1, 1, 1], enabled: false })
+    await repo.setWhiteBalance(photo.id, { mode: 'none' })
+    await repo.renameProject(p.id, 'Bathroom')
+    expect(writes).toEqual([])
+    expect((await db.photos.get(photo.id))?.whiteBalance).toBeUndefined()
+  })
+
+  it('deleting a photo or project removes its settings', async () => {
+    const p = await repo.createProject('C')
+    const a = await repo.addPhoto(photoInput(p.id))
+    const b = await repo.addPhoto(photoInput(p.id))
+    await repo.setWhiteBalance(a.id, { mode: 'none' })
+    await repo.setWhiteBalance(b.id, { mode: 'none' })
+    await repo.deletePhoto(a.id)
+    expect(await db.photoSettings.get(a.id)).toBeUndefined()
+    await repo.deleteProject(p.id)
+    expect(await db.photoSettings.count()).toBe(0)
   })
 
   it('deleting a project removes its photos only', async () => {
@@ -50,6 +76,24 @@ describe('project storage', () => {
     expect(await db.projects.get(p.id)).toBeUndefined()
     expect(await repo.listPhotos(p.id)).toHaveLength(0)
     expect(await repo.listPhotos(q.id)).toHaveLength(1)
+  })
+})
+
+describe('upgrade from v1', () => {
+  it('copies white balance into photoSettings without touching photo records', async () => {
+    const name = `upgrade-${Math.random()}`
+    const v1 = new Dexie(name)
+    v1.version(1).stores({ projects: 'id, updatedAt', photos: 'id, projectId, [projectId+createdAt]' })
+    await v1.table('photos').bulkAdd([
+      { id: 'p1', projectId: 'x', createdAt: 1, whiteBalance: { mode: 'auto', gains: [1.2, 1, 0.8], enabled: true } },
+      { id: 'p2', projectId: 'x', createdAt: 2 },
+    ])
+    v1.close()
+    const v2 = new PaintDB(name)
+    const r = makeRepo(v2)
+    expect(await r.getWhiteBalance('p1')).toEqual({ mode: 'auto', gains: [1.2, 1, 0.8], enabled: true })
+    expect(await r.getWhiteBalance('p2')).toBeUndefined()
+    v2.close()
   })
 })
 
