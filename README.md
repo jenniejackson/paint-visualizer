@@ -163,6 +163,11 @@ the room taken at those times. Details: `src/color/lighting.ts`.
 
 Tool bars sit in a strip below the photo, never on top of it, so every part of the photo can be edited.
 
+**Rotate:** twist two fingers on the photo to turn it, like in drawing apps (it settles square when you
+end near a quarter turn). The rotate button next to the zoom buttons turns it a quarter turn and
+shows the current angle. **Fit to screen** shows the whole photo upright again. Rotating only turns the
+view: paint, surfaces and clean-ups stay attached to the photo, and the saved photo isn't changed.
+
 Desktop shortcuts: **S** select, **B** brush, **E** eraser, **P** shape, **V** move, **[ ]** brush size,
 **⌘Z / ⇧⌘Z** (Ctrl on Windows) undo/redo, **C** compare, hold **\\** for before, hold **Space** and drag
 to pan, **Enter** finishes a shape, **Backspace** removes its last corner, **Esc** cancels it.
