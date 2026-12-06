@@ -1,5 +1,6 @@
 /** Project and photo operations. All writes bump the project's `updatedAt` (autosave). */
-import { db as defaultDb, type Cleanup, type CleanupPatch, type Detection, type FixedElement, type PaintDB, type Photo, type Project, type Surface, type SurfaceKind, type WhiteBalance } from './db'
+import { db as defaultDb, type Cleanup, type CleanupPatch, type Detection, type FixedElement, type PaintDB, type Photo, type Project, type RoomSizeRecord, type Scheme, type SchemeEntry, type Surface, type SurfaceKind, type WhiteBalance } from './db'
+import { DEFAULT_ROOM, type RoomSize } from '../schemes/estimate'
 import type { Sheen } from '../color/recolor'
 import { decodeMask, encodeLabels, encodeMask, isMaskEmpty, type Mask } from '../mask'
 import { DETECTION_VERSION } from '../ml/regions'
@@ -46,7 +47,7 @@ export function makeRepo(db: PaintDB) {
     },
 
     async deleteProject(id: string): Promise<void> {
-      await db.transaction('rw', [db.projects, db.photos, db.photoSettings, db.surfaces, db.masks, db.detections, db.cleanups, db.fixed], async () => {
+      await db.transaction('rw', [db.projects, db.photos, db.photoSettings, db.surfaces, db.masks, db.detections, db.cleanups, db.fixed, db.schemes, db.roomSizes], async () => {
         const photoIds = await db.photos.where('projectId').equals(id).primaryKeys()
         await db.photoSettings.bulkDelete(photoIds)
         await db.cleanups.bulkDelete(photoIds)
@@ -54,6 +55,8 @@ export function makeRepo(db: PaintDB) {
         await db.masks.where('photoId').anyOf(photoIds).delete()
         await db.surfaces.where('projectId').equals(id).delete()
         await db.fixed.where('projectId').equals(id).delete()
+        await db.schemes.where('projectId').equals(id).delete()
+        await db.roomSizes.delete(id)
         await db.photos.where('projectId').equals(id).delete()
         await db.projects.delete(id)
       })
@@ -265,6 +268,104 @@ export function makeRepo(db: PaintDB) {
       else await db.fixed.delete(id)
     },
 
+    // ----- saved schemes ------------------------------------------------
+
+    /** Oldest first. */
+    async listSchemes(projectId: string): Promise<Scheme[]> {
+      const list = await db.schemes.where('projectId').equals(projectId).toArray()
+      return list.sort((a, b) => a.createdAt - b.createdAt)
+    },
+
+    /** Save the room's current colours and sheens as a new scheme. */
+    async saveScheme(projectId: string, name: string): Promise<Scheme> {
+      return db.transaction('rw', db.projects, db.surfaces, db.schemes, async () => {
+        const surfaces = (await db.surfaces.where('projectId').equals(projectId).toArray()).sort((a, b) => a.order - b.order)
+        const count = await db.schemes.where('projectId').equals(projectId).count()
+        const now = Date.now()
+        const scheme: Scheme = {
+          id: newId(), projectId, name: name.trim() || `Scheme ${count + 1}`,
+          entries: surfaces.map((s) => schemeEntry(s)), createdAt: now, updatedAt: now,
+        }
+        await db.schemes.add(scheme)
+        await touch(projectId)
+        return scheme
+      })
+    },
+
+    /** Replace a scheme's colours with the room's current ones. */
+    async updateSchemeFromRoom(id: string): Promise<void> {
+      await db.transaction('rw', db.projects, db.surfaces, db.schemes, async () => {
+        const scheme = await db.schemes.get(id)
+        if (!scheme) return
+        const surfaces = (await db.surfaces.where('projectId').equals(scheme.projectId).toArray()).sort((a, b) => a.order - b.order)
+        await db.schemes.update(id, { entries: surfaces.map((s) => schemeEntry(s)), updatedAt: Date.now() })
+        await touch(scheme.projectId)
+      })
+    },
+
+    async renameScheme(id: string, name: string): Promise<void> {
+      const trimmed = name.trim()
+      if (!trimmed) return
+      await db.schemes.update(id, { name: trimmed, updatedAt: Date.now() })
+    },
+
+    async duplicateScheme(id: string): Promise<Scheme | undefined> {
+      return db.transaction('rw', db.projects, db.schemes, async () => {
+        const s = await db.schemes.get(id)
+        if (!s) return undefined
+        const now = Date.now()
+        const copy: Scheme = { ...s, id: newId(), name: `${s.name} copy`, entries: s.entries.map((e) => ({ ...e })), createdAt: now, updatedAt: now }
+        await db.schemes.add(copy)
+        await touch(s.projectId)
+        return copy
+      })
+    },
+
+    /** Change one surface's sheen in a saved scheme (from the shopping list). */
+    async setSchemeSheen(id: string, surfaceId: string, sheen: Sheen): Promise<void> {
+      await db.transaction('rw', db.schemes, async () => {
+        const s = await db.schemes.get(id)
+        if (!s) return
+        await db.schemes.update(id, { entries: s.entries.map((e) => (e.surfaceId === surfaceId ? { ...e, sheen } : e)), updatedAt: Date.now() })
+      })
+    },
+
+    async deleteScheme(id: string): Promise<void> {
+      await db.schemes.delete(id)
+    },
+
+    /**
+     * Put a scheme's colours and sheens on the room's surfaces. Surfaces the
+     * scheme doesn't mention (added after it was saved) are left unpainted.
+     */
+    async applyScheme(id: string): Promise<void> {
+      await db.transaction('rw', db.projects, db.surfaces, db.schemes, async () => {
+        const scheme = await db.schemes.get(id)
+        if (!scheme) return
+        const byId = new Map(scheme.entries.map((e) => [e.surfaceId, e]))
+        const surfaces = await db.surfaces.where('projectId').equals(scheme.projectId).toArray()
+        for (const s of surfaces) {
+          const e = byId.get(s.id)
+          await db.surfaces.update(s.id, { colorCode: e?.colorCode, sheen: e?.sheen ?? s.sheen })
+        }
+        await touch(scheme.projectId)
+      })
+    },
+
+    // ----- room measurements -------------------------------------------
+
+    async getRoomSize(projectId: string): Promise<RoomSizeRecord> {
+      const saved = await db.roomSizes.get(projectId)
+      return { ...DEFAULT_ROOM, projectId, measured: false, ...saved, custom: { ...(saved?.custom ?? {}) } }
+    },
+
+    async saveRoomSize(projectId: string, size: Partial<RoomSize>): Promise<void> {
+      await db.transaction('rw', db.roomSizes, async () => {
+        const prev = await db.roomSizes.get(projectId)
+        await db.roomSizes.put({ ...DEFAULT_ROOM, ...prev, ...size, projectId, measured: true })
+      })
+    },
+
     getCleanup(photoId: string): Promise<Cleanup | undefined> {
       return db.cleanups.get(photoId)
     },
@@ -316,6 +417,19 @@ export function makeRepo(db: PaintDB) {
       })
     },
   }
+}
+
+function schemeEntry(s: Surface): SchemeEntry {
+  return { surfaceId: s.id, name: s.name, colorCode: s.colorCode, sheen: s.sheen }
+}
+
+/** Whether the room's surfaces currently show exactly this scheme. */
+export function schemeMatches(scheme: Scheme, surfaces: Surface[]): boolean {
+  const byId = new Map(scheme.entries.map((e) => [e.surfaceId, e]))
+  return surfaces.every((s) => {
+    const e = byId.get(s.id)
+    return e ? e.colorCode === s.colorCode && (!s.colorCode || e.sheen === s.sheen) : !s.colorCode
+  })
 }
 
 export const repo = makeRepo(defaultDb)

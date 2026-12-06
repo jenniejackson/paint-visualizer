@@ -10,6 +10,7 @@ import type { PhotoKind } from '../photo/sizing'
 import type { Sheen } from '../color/recolor'
 import type { RegionKind } from '../ml/regions'
 import type { TrimResult } from '../ml/analyze'
+import type { RoomSize } from '../schemes/estimate'
 
 export interface Project {
   id: string
@@ -191,6 +192,32 @@ export interface FixedElement {
   createdAt: number
 }
 
+/** One surface's paint in a saved scheme. */
+export interface SchemeEntry {
+  surfaceId: string
+  /** The surface's name when saved (shown if the surface is later deleted or renamed). */
+  name: string
+  colorCode?: string
+  sheen: Sheen
+}
+
+/** A saved colour scheme for a room: a colour and sheen for each surface. */
+export interface Scheme {
+  id: string
+  projectId: string
+  name: string
+  entries: SchemeEntry[]
+  createdAt: number
+  updatedAt: number
+}
+
+/** A room's measurements and paint settings for the shopping list (see src/schemes/estimate.ts). */
+export interface RoomSizeRecord extends RoomSize {
+  projectId: string
+  /** Whether the person has entered measurements (otherwise defaults are shown). */
+  measured: boolean
+}
+
 export class PaintDB extends Dexie {
   projects!: EntityTable<Project, 'id'>
   photos!: EntityTable<Photo, 'id'>
@@ -202,6 +229,8 @@ export class PaintDB extends Dexie {
   detections!: EntityTable<Detection, 'photoId'>
   cleanups!: EntityTable<Cleanup, 'photoId'>
   fixed!: EntityTable<FixedElement, 'id'>
+  schemes!: EntityTable<Scheme, 'id'>
+  roomSizes!: EntityTable<RoomSizeRecord, 'projectId'>
 
   constructor(name = 'paint-visualizer') {
     super(name)
@@ -236,6 +265,8 @@ export class PaintDB extends Dexie {
     this.version(6).stores({ cleanups: 'photoId' })
     // v7: a room's fixed elements and their colours (for harmony suggestions).
     this.version(7).stores({ fixed: 'id, projectId' })
+    // v8: saved colour schemes and room measurements (shopping list).
+    this.version(8).stores({ schemes: 'id, projectId', roomSizes: 'projectId' })
   }
 }
 
