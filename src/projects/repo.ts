@@ -472,6 +472,9 @@ export function makeRepo(db: PaintDB) {
         await db.detections.delete(photoId)
         await db.masks.where('photoId').equals(photoId).delete()
         await db.photos.delete(photoId)
+        // Don't keep showing a deleted photo on the room's card.
+        const project = await db.projects.get(photo.projectId)
+        if (project?.coverPhotoId === photoId) await db.projects.update(photo.projectId, { cover: undefined, coverColors: undefined, coverPhotoId: undefined })
         await touch(photo.projectId)
       })
     },

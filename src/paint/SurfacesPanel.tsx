@@ -10,7 +10,6 @@ import { colorOf } from './surfaceColor'
 import { SHEENS, SHEEN_LABELS, type Sheen } from '../color/recolor'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { IconClose, IconEye, IconEyeOff, IconPlus } from '../ui/icons'
-import { TAP } from '../ui/pointer'
 
 interface Props {
   surfaces: Surface[]
@@ -56,7 +55,7 @@ export function SurfacesPanel(props: Props) {
         )}
         <ul className="surfaces" aria-label="Surfaces">
           {surfaces.map((s) => (
-            <SurfaceRow key={s.id} {...props} surface={s} active={s.id === activeId} painted={hasArea(s.id)} onActivate={onActivate} />
+            <SurfaceRow key={s.id} {...props} surface={s} active={s.id === activeId} painted={hasArea(s.id)} anyArea={anyArea} onActivate={onActivate} />
           ))}
         </ul>
         <form className="add-surface" onSubmit={(e) => { e.preventDefault(); add() }}>
@@ -73,17 +72,19 @@ export function SurfacesPanel(props: Props) {
   )
 }
 
-function SurfaceRow({ surface: s, active, painted, catalog, onActivate, onChooseColor, onUpdate, onClearArea, onDelete }: Props & {
+function SurfaceRow({ surface: s, active, painted, anyArea, catalog, onActivate, onChooseColor, onUpdate, onClearArea, onDelete }: Props & {
   surface: Surface
   active: boolean
   painted: boolean
+  /** Something is marked in this photo (until then, "not marked" would be on every row). */
+  anyArea: boolean
 }) {
   const color = colorOf(catalog, s)
   const [renaming, setRenaming] = useState(false)
   const [name, setName] = useState(s.name)
   const [confirmDelete, setConfirmDelete] = useState(false)
   useEffect(() => setName(s.name), [s.name])
-  const status = !painted ? 'Not marked in this photo' : s.hidden ? 'Hidden' : null
+  const status = s.hidden ? 'Hidden' : !painted && anyArea && color ? 'Not marked yet' : null
 
   return (
     <li className={active ? 'surface active' : 'surface'}>
@@ -109,11 +110,6 @@ function SurfaceRow({ surface: s, active, painted, catalog, onActivate, onChoose
 
       {active && (
         <div className="surface-edit">
-          <p className="surface-hint">
-            {painted
-              ? 'Use Select or the brush to add more, and the eraser to tidy edges.'
-              : `${TAP} the ${s.name.toLowerCase()} in the photo with Select, or brush over it. Shape is handy for straight edges.`}
-          </p>
           <div className="surface-actions">
             <button type="button" className="btn btn-primary" onClick={() => onChooseColor(s)}>{color ? 'Change color' : 'Choose color'}</button>
             <label className="sheen">

@@ -73,16 +73,18 @@
 .palette.applied { box-shadow: 0 0 0 2px var(--accent); border-color: var(--accent); }
 .palette-sketch { grid-area: sketch; width: 112px; height: 84px; border-radius: 8px; display: block; }
 .palette-head { grid-area: head; display: grid; gap: 4px; align-content: start; min-width: 0; }
-.palette-title { font-size: 1rem; font-weight: 600; }
+.palette-kind { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent-fg); }
+.palette-title { font-size: 1.05rem; font-weight: 600; }
 .palette-why { font-size: 0.875rem; color: var(--muted); }
 .palette-roles { grid-area: roles; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
 .palette-role { display: grid; gap: 1px; font-size: 0.85rem; min-width: 0; }
 .palette-role dt { color: var(--muted); font-size: 0.8rem; }
 .palette-role dd { margin: 0; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .role-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.role-chip { flex: none; width: 16px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15); }
+.role-chip { flex: none; width: 22px; height: 22px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15); }
 .role-code { color: var(--muted); font-size: 0.8rem; white-space: nowrap; }
-.palette-actions { grid-area: actions; display: flex; align-items: center; gap: 8px; }
+.palette-actions { grid-area: actions; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.palette-on { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 0.9rem; color: var(--accent-fg); }
 .palette-actions .btn { min-height: 40px; }
 
 /* "Works with your room?" */
@@ -116,7 +118,7 @@
 /* Moods for Surprise me */
 .moods { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
 .moods summary { min-height: var(--tap); display: flex; align-items: center; gap: 6px; padding: 0 12px; cursor: pointer; font-size: 0.925rem; }
-.moods summary strong { color: var(--accent); }
+.moods summary strong { color: var(--accent-fg); }
 .mood-groups { display: grid; gap: 12px; padding: 4px 12px 12px; }
 .mood-group { display: grid; gap: 6px; }
 .mood-group-label { font-size: 0.8rem; color: var(--muted); }

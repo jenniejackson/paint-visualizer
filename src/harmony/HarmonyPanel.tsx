@@ -7,7 +7,7 @@ import type { CatalogColor } from '../catalog/catalog'
 import type { FixedElement } from '../projects/db'
 import { describeColor } from '../color/extract'
 import { hexToLab } from '../color/lab'
-import { IconBack, IconClose, IconDice, IconForward, IconPhoto, IconPlus } from '../ui/icons'
+import { IconBack, IconCheck, IconClose, IconDice, IconForward, IconPhoto, IconPlus } from '../ui/icons'
 import { useObjectUrl } from '../ui/useObjectUrl'
 import { RoomSketch } from './RoomSketch'
 import { MOODS, MOOD_GROUPS, SCHEME_TITLES, moodById, type MoodId, type Palette } from './palettes'
@@ -243,22 +243,25 @@ function PaletteCard({ palette, floorHex, applied, onApply, canUndo, onUndo, lab
     <article className={applied ? 'palette applied' : 'palette'} aria-label={`${label ?? kindOf(palette)} palette`}>
       <RoomSketch className="palette-sketch" walls={palette.walls.hex} trim={palette.trim.hex} ceiling={palette.ceiling.hex} door={palette.door.hex} floor={floorHex} />
       <div className="palette-head">
-        <h4 className="palette-title">{label ? <>{label}: {kindOf(palette).toLowerCase()}</> : kindOf(palette)}</h4>
+        <p className="palette-kind">{label ? `${label} · ${kindOf(palette)}` : kindOf(palette)}</p>
+        <h4 className="palette-title">{palette.walls.name}</h4>
         <p className="palette-why">{palette.why}</p>
       </div>
       <dl className="palette-roles">
         {ROLES.map(([k, name]) => <Role key={k} role={name} color={palette[k]} />)}
       </dl>
       <div className="palette-actions">
-        <button type="button" className={applied ? 'btn' : 'btn btn-primary'} disabled={applied} onClick={() => onApply(palette)}>
-          {applied ? 'On your room' : 'Use this palette'}
-        </button>
-        {applied && (
-          <button type="button" className="btn" disabled={save.saved} onClick={() => save.onSave(palette)}>
-            {save.saved ? 'Saved in Schemes' : 'Save as a scheme'}
-          </button>
+        {applied ? (
+          <>
+            <span className="palette-on" role="status"><IconCheck width={16} height={16} /> On your photo</span>
+            <button type="button" className="btn" disabled={save.saved} onClick={() => save.onSave(palette)}>
+              {save.saved ? 'Saved in Schemes' : 'Save as a scheme'}
+            </button>
+            {canUndo && <button type="button" className="link-btn" onClick={onUndo}>Undo</button>}
+          </>
+        ) : (
+          <button type="button" className="btn btn-primary" onClick={() => onApply(palette)}>Try it on the photo</button>
         )}
-        {canUndo && <button type="button" className="link-btn" onClick={onUndo}>Undo</button>}
       </div>
     </article>
   )

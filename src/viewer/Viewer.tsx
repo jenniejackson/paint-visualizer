@@ -195,6 +195,14 @@ export function Viewer(props: ViewerProps) {
       ctx.imageSmoothingQuality = 'high'
     }
     toImage()
+    // A soft shadow under the photo so it lifts off the background. Stacked
+    // translucent rectangles rather than a canvas blur: cheap enough to redraw
+    // on every brush stroke on the iPad.
+    for (const [grow, alpha] of [[10, 0.05], [6, 0.07], [3, 0.1]] as const) {
+      const g = grow / v.scale, dy = 3 / v.scale
+      ctx.fillStyle = `rgba(0,0,0,${alpha})`
+      ctx.fillRect(-g, -g + dy, imageSize.width + 2 * g, imageSize.height + 2 * g)
+    }
     const splitX = split != null && beforeSource ? Math.round(split * w) : null
     if (splitX !== null && beforeSource) {
       ctx.drawImage(beforeSource, 0, 0)

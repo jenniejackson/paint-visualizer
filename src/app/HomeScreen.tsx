@@ -132,13 +132,21 @@ function ProjectCard({ project, onDelete, onBackUp }: { project: Project; onDele
     const count = await db.photos.where('projectId').equals(project.id).count()
     return { thumb: first?.thumb, count }
   }, [project.id])
-  const url = useObjectUrl(info?.thumb)
+  const url = useObjectUrl(project.cover ?? info?.thumb)
+  const dots = project.cover ? (project.coverColors ?? []).filter((c, i, a) => a.indexOf(c) === i).slice(0, 5) : []
   const updated = new Date(project.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 
   return (
     <li className="project-card card">
       <a className="project-link" href={`#/room/${encodeURIComponent(project.id)}`}>
-        <div className="project-thumb">{url ? <img src={url} alt="" /> : <IconPhoto width={40} height={40} />}</div>
+        <div className="project-thumb">
+          {url ? <img src={url} alt="" /> : <IconPhoto width={40} height={40} />}
+          {dots.length > 0 && (
+            <span className="project-dots" aria-hidden="true">
+              {dots.map((c) => <span key={c} style={{ background: c }} />)}
+            </span>
+          )}
+        </div>
         <div className="project-meta">
           <span className="project-name">{project.name}</span>
           <span className="muted">

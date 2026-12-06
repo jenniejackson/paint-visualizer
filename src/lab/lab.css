@@ -3,7 +3,7 @@
 .lab h1 { font-size: 1.6rem; }
 .lab h2 { font-size: 1.1rem; margin-bottom: 10px; }
 .lab p { max-width: 70ch; }
-.lab-back { color: var(--accent); }
+.lab-back { color: var(--accent-fg); }
 .lab-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
 .lab-thumb { display: grid; gap: 4px; padding: 6px; border: 2px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); text-align: left; font: inherit; font-size: 0.8rem; cursor: pointer; }
 .lab-thumb img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; }
@@ -27,7 +27,7 @@
 .gem-warn { padding: 10px 14px; border-left: 4px solid var(--accent); background: var(--accent-soft); border-radius: 8px; }
 .gem-key { display: grid; gap: 6px; }
 .gem-key input, .gem-advanced input, .gem-color input { font: inherit; min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); flex: 1; min-width: 0; }
-.gem-link { border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; padding: 0; min-height: var(--tap); }
+.gem-link { border: 0; background: none; color: var(--accent-fg); font: inherit; text-decoration: underline; cursor: pointer; padding: 0; min-height: var(--tap); }
 .gem-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; align-items: start; }
 .gem-actions > div { display: grid; gap: 8px; }
 .gem-color { display: grid; gap: 6px; }

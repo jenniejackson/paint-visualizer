@@ -49,3 +49,5 @@ export const IconDownload = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><p
 export const IconUpload = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 19.5h14" /></svg>
 export const IconKeyboard = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6 10h.01M9 10h.01M12 10h.01M15 10h.01M18 10h.01M7 14h10" /></svg>
 export const IconShare = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M12 14V3.5M8 7.5l4-4 4 4M7 11H5.5v9.5h13V11H17" /></svg>
+export const IconChevronDown = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M6 9l6 6 6-6" /></svg>
+export const IconCheck = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
