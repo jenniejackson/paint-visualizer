@@ -126,6 +126,8 @@ export interface Detection {
   regions: { kind: RegionKind; area: number; rle: Uint8Array }[]
   trim: TrimResult
   createdAt: number
+  /** Detection method version (see DETECTION_VERSION); missing = 1. */
+  version?: number
 }
 
 export class PaintDB extends Dexie {

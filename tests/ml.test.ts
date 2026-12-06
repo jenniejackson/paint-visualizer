@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { boxMean, guidedFilter, probToMask, resizeFloat } from '../src/mask/refine'
-import { analyze, detectTrim, distanceFrom } from '../src/ml/analyze'
+import { boxMean, domainTransform, guidedFilter, probToMask, resizeFloat } from '../src/mask/refine'
+import { analyze, detectTrim, distanceFrom, squareUp, straightenBoundary } from '../src/ml/analyze'
 import { G } from '../src/ml/regions'
 import { bestMask, selectionMask } from '../src/ml/selectMask'
 import { segmentInputSize, fitLong } from '../src/ml/client'
@@ -75,6 +75,42 @@ describe('edge refinement', () => {
     expect(up[3]).toBe(1)
     const m = probToMask(Float32Array.from([0, 0.5, 1]), 3, 1, 3, 1)
     expect([...m]).toEqual([0, 128, 255])
+  })
+
+  it('edge-aware smoothing spreads within a region but stops at a colour edge', () => {
+    const w = 80, h = 4
+    const guide = new Float32Array(w * h), p = new Float32Array(w * h)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      guide[y * w + x] = x < 40 ? 20 : 80
+      p[y * w + x] = x === 10 ? 1 : 0 // one confident pixel on the left
+    }
+    const before = p.slice()
+    domainTransform([guide], [p], w, h, 20, 5)
+    expect(p[2 * w + 25]).toBeGreaterThan(0.005) // spread across the left region
+    expect(p[2 * w + 45]).toBeLessThan(p[2 * w + 35] / 50) // but not past the edge at x = 40
+    expect(before[10]).toBe(1)
+  })
+
+  it('straightens a wobbly ceiling line and squares up a door', () => {
+    const w = 120, h = 90, n = w * h
+    const labels = new Uint8Array(n)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const wobble = Math.round(3 * Math.sin(x / 4))
+      labels[y * w + x] = y < 30 + wobble ? G.ceiling : G.walls
+      const dw = Math.round(2 * Math.sin(y / 3))
+      if (x >= 70 + dw && x < 95 - dw && y >= 45) labels[y * w + x] = G.door
+    }
+    const probs = Array.from({ length: 7 }, (_, g) => Float32Array.from(labels, (l) => (l === g ? 1 : 0)))
+    straightenBoundary(labels, probs, w, h, G.ceiling, G.walls)
+    squareUp(labels, probs, w, h, G.door)
+    // The ceiling edge is now (nearly) level.
+    const edgeAt = (x: number) => { for (let y = 0; y < h; y++) if (labels[y * w + x] !== G.ceiling) return y; return -1 }
+    const ys = [10, 20, 30, 40, 50].map(edgeAt)
+    expect(Math.max(...ys) - Math.min(...ys)).toBeLessThanOrEqual(2) // was 6 (±3 wobble)
+    // The door's sides are straight.
+    const leftAt = (y: number) => { for (let x = 0; x < w; x++) if (labels[y * w + x] === G.door) return x; return -1 }
+    const xs = [50, 55, 60, 65, 70, 75, 80].map(leftAt)
+    expect(Math.max(...xs) - Math.min(...xs)).toBeLessThanOrEqual(1)
   })
 
   it('chamfer distance is close to Euclidean', () => {

@@ -125,3 +125,47 @@ export function refineProb(guide: Float32Array, prob: Float32Array, width: numbe
   for (let i = 0; i < q.length; i++) q[i] = q[i] < 0 ? 0 : q[i] > 1 ? 1 : q[i]
   return q
 }
+
+/**
+ * Edge-aware smoothing (domain transform, recursive filter; Gastal & Oliveira
+ * 2011). Smooths every channel of `data` over about `sigmaS` pixels, but not
+ * across edges in the `guide` channels (e.g. CIELAB planes) stronger than
+ * about `sigmaR`. Used to spread a model's blurry guesses within a region
+ * while stopping them at the region's real edges. Modifies `data` in place.
+ */
+export function domainTransform(guide: Float32Array[], data: Float32Array[], w: number, h: number, sigmaS: number, sigmaR: number, iterations = 3): void {
+  const n = w * h
+  const ratio = sigmaS / sigmaR
+  // Derivatives of the transformed domain, horizontally (dx[i]: i-1 → i) and vertically (dy[i]: i-w → i).
+  const dx = new Float32Array(n), dy = new Float32Array(n)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x
+    let sx = 0, sy = 0
+    for (const g of guide) {
+      if (x > 0) sx += Math.abs(g[i] - g[i - 1])
+      if (y > 0) sy += Math.abs(g[i] - g[i - w])
+    }
+    dx[i] = 1 + ratio * sx
+    dy[i] = 1 + ratio * sy
+  }
+  const wts = new Float32Array(n)
+  for (let it = 0; it < iterations; it++) {
+    const sigmaH = sigmaS * Math.sqrt(3) * 2 ** (iterations - it - 1) / Math.sqrt(4 ** iterations - 1)
+    const a = Math.exp(-Math.SQRT2 / sigmaH)
+    // Horizontal pass.
+    for (let i = 0; i < n; i++) wts[i] = a ** dx[i]
+    for (const d of data) {
+      for (let y = 0; y < h; y++) {
+        const row = y * w
+        for (let x = 1; x < w; x++) { const i = row + x; d[i] += wts[i] * (d[i - 1] - d[i]) }
+        for (let x = w - 2; x >= 0; x--) { const i = row + x; d[i] += wts[i + 1] * (d[i + 1] - d[i]) }
+      }
+    }
+    // Vertical pass.
+    for (let i = 0; i < n; i++) wts[i] = a ** dy[i]
+    for (const d of data) {
+      for (let y = 1; y < h; y++) for (let x = 0, i = y * w; x < w; x++, i++) d[i] += wts[i] * (d[i - w] - d[i])
+      for (let y = h - 2; y >= 0; y--) for (let x = 0, i = y * w; x < w; x++, i++) d[i] += wts[i + w] * (d[i + w] - d[i])
+    }
+  }
+}

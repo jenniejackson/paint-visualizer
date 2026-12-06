@@ -185,7 +185,10 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
   const activeSurface = surfaces.find((s) => s.id === activeId) ?? null
 
   // ----- automatic detection -----
-  const showSuggestions = useCallback(() => { setWbOpen(false); setPanel('detect') }, [])
+  // Never take over the screen while the white-balance step is open.
+  const wbOpenRef = useRef(wbOpen)
+  wbOpenRef.current = wbOpen
+  const showSuggestions = useCallback(() => { if (!wbOpenRef.current) setPanel('detect') }, [])
   const detection = useDetection(photo, image, paint, wbLoaded && !wbOpen, showSuggestions)
   const detected = detection.masks
   const [assignment, setAssignment] = useState<Assignment>({})
