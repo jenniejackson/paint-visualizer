@@ -21,34 +21,83 @@ ort.env.wasm.proxy = false
 
 const CACHE = 'paint-visualizer-models'
 
-/** The model file, from the cache or downloaded with progress. */
+/**
+ * The model file, from the cache or downloaded with progress.
+ *
+ * Memory matters here (iPad Safari reloads the page when it runs out): the
+ * download streams straight into the cache instead of being collected in
+ * memory, so the only copy in memory is the one read back from the cache.
+ */
 async function modelBytes(id: CleanupModelId): Promise<Uint8Array> {
-  const { url } = CLEANUP_MODELS[id]
+  const { url, mb } = CLEANUP_MODELS[id]
   let cache: Cache | null = null
   try {
     cache = await caches.open(CACHE)
     const hit = await cache.match(url)
     if (hit) return new Uint8Array(await hit.arrayBuffer())
-  } catch { /* no cache (e.g. private browsing): just download */ }
+  } catch { cache = null /* no cache (e.g. private browsing): download into memory */ }
   const res = await fetch(url)
   if (!res.ok || !res.body) throw new Error(`Couldn't download the model (network error ${res.status}).`)
-  const total = Number(res.headers.get('content-length')) || CLEANUP_MODELS[id].mb * 1024 * 1024
+  const total = Number(res.headers.get('content-length')) || mb * 1024 * 1024
+  let loaded = 0, last = 0
+  const counted = res.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, ctl) {
+      loaded += chunk.length
+      if (loaded - last > 1 << 20) { last = loaded; post({ type: 'progress', model: id, loaded, total }) }
+      ctl.enqueue(chunk)
+    },
+  }))
+  if (cache) {
+    try {
+      await cache.put(url, new Response(counted, { headers: { 'content-type': 'application/octet-stream' } }))
+      post({ type: 'progress', model: id, loaded, total: loaded })
+      const hit = await cache.match(url)
+      if (hit) return new Uint8Array(await hit.arrayBuffer())
+    } catch (err) {
+      // Storage full: the stream is used up, so download again into memory below.
+      console.warn('Could not keep the clean-up model on this device', err)
+    }
+    loaded = last = 0
+    return readAll(await fetch(url), id, total)
+  }
+  return readAll(new Response(counted), id, total, true)
+}
+
+/** Read a response into one buffer, allocated once at its full size where the size is known. */
+async function readAll(res: Response, id: CleanupModelId, total: number, counted = false): Promise<Uint8Array> {
+  if (!res.ok || !res.body) throw new Error(`Couldn't download the model (network error ${res.status}).`)
+  const size = Number(res.headers.get('content-length')) || 0
   const reader = res.body.getReader()
-  const chunks: Uint8Array[] = []
+  let buf = new Uint8Array(size || total)
   let loaded = 0, last = 0
   for (;;) {
     const { done, value } = await reader.read()
     if (done) break
-    chunks.push(value)
+    if (loaded + value.length > buf.length) {
+      const bigger = new Uint8Array(Math.max(buf.length * 1.5, loaded + value.length))
+      bigger.set(buf.subarray(0, loaded))
+      buf = bigger
+    }
+    buf.set(value, loaded)
     loaded += value.length
-    if (loaded - last > 1 << 20) { last = loaded; post({ type: 'progress', model: id, loaded, total }) }
+    if (!counted && loaded - last > 1 << 20) { last = loaded; post({ type: 'progress', model: id, loaded, total }) }
   }
-  const bytes = new Uint8Array(loaded)
-  let o = 0
-  for (const c of chunks) { bytes.set(c, o); o += c.length }
   post({ type: 'progress', model: id, loaded, total: loaded })
-  try { await cache?.put(url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })) } catch { /* full: download again next time */ }
-  return bytes
+  return loaded === buf.length ? buf : buf.subarray(0, loaded)
+}
+
+/**
+ * Options that keep memory down: no memory arena or pre-planned buffers (they
+ * hold on to the biggest size ever used), and no layout optimizations (they
+ * make reordered copies of the weights).
+ */
+function sessionOptions(gpu: boolean): ort.InferenceSession.SessionOptions {
+  return {
+    executionProviders: [gpu ? 'webgpu' : 'wasm'],
+    graphOptimizationLevel: 'extended',
+    enableCpuMemArena: false,
+    enableMemPattern: false,
+  }
 }
 
 interface Loaded { id: CleanupModelId; session: ort.InferenceSession; device: CleanupDevice }
@@ -66,21 +115,23 @@ function load(id: CleanupModelId): Promise<Loaded> {
     }, () => { loaded = null; return load(id) })
   }
   loaded = (async () => {
-    const bytes = await modelBytes(id)
+    let bytes: Uint8Array | null = await modelBytes(id)
     post({ type: 'step', text: 'Starting the model' })
     // MI-GAN's pipeline has uint8 resizing steps that aren't on WebGPU; it's small, so WebAssembly is fine.
     const gpu = hasGpu && id === 'lama' && !forceWasm.has(id)
     let session: ort.InferenceSession
     let device: CleanupDevice = { kind: gpu ? 'webgpu' : 'wasm' }
     try {
-      session = await ort.InferenceSession.create(bytes, { executionProviders: [gpu ? 'webgpu' : 'wasm'], graphOptimizationLevel: 'all' })
+      session = await ort.InferenceSession.create(bytes, sessionOptions(gpu))
     } catch (err) {
       if (!gpu) throw err
       console.warn('Clean-up model could not start on WebGPU; using WebAssembly', err)
       forceWasm.add(id)
       device = { kind: 'wasm' }
-      session = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' })
+      session = await ort.InferenceSession.create(bytes, sessionOptions(false))
     }
+    // The runtime has its own copy now: let this one go before the model runs.
+    bytes = null
     post({ type: 'ready', model: id, device })
     return { id, session, device }
   })()

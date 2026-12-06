@@ -89,10 +89,18 @@ export async function removeClutter(model: CleanupModelId, photo: { width: numbe
   }
 }
 
-/** Free the model's memory (e.g. when leaving the clean-up tools). The file stays cached. */
+/**
+ * Free the model's memory (e.g. when leaving the clean-up tools). The file stays cached.
+ * The worker is closed, not just told to let go: WebAssembly memory never shrinks, so
+ * closing it is the only sure way to hand all of it back (iPad Safari reloads the page
+ * when it runs out).
+ */
 export function releaseCleanup(): void {
   if (!worker) return
-  void call({ type: 'release' }).catch(() => {})
+  for (const p of pending.values()) p.reject(new Error('cancelled'))
+  pending.clear()
+  worker.terminate()
+  worker = null
   setStatus({ state: 'idle', step: undefined })
 }
 

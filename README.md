@@ -267,6 +267,10 @@ How it works (`src/cleanup/`):
   - **Best quality**: LaMa (big-lama), ONNX export by Carve (`Carve/LaMa-ONNX`, `lama_fp32.onnx`, Apache-2.0),
     208 MB, fixed 512 × 512.
   - **Quick**: MI-GAN (Picsart, `andraniksargsyan/migan`, `migan_pipeline_v2.onnx`), about 30 MB.
+- Memory (iPad Safari reloads the page when it runs out): the model download streams straight into the cache,
+  the runtime's memory arena and layout optimizations are off, and the worker is closed (not just told to let
+  go) when the panel closes. If the page still reloads mid-removal with Best quality, Clean up switches to Quick
+  and says why.
 - Removals are stored per photo in the `cleanups` table as PNG bytes (never Blobs, and never by rewriting the
   photo record, see `PhotoSettings` in `db.ts`) and drawn over the working copy when the photo opens.
 
