@@ -16,8 +16,8 @@ import { deltaE2000, describeDeltaE } from '../color/deltaE'
 import { hexToLab } from '../color/lab'
 import type { LabRegion } from './protocol'
 import {
-  DEFAULT_EDIT_MODEL, DEFAULT_OUTLINE_MODEL, TIDY_PROMPT, composeRegions, edit, fillPolygon, friendlyError, kindFor,
-  loadKey, meanHex, outline, polygonPixels, repaintPrompt, saveKey, type GeminiItem,
+  DEFAULT_EDIT_MODEL, DEFAULT_OUTLINE_MODEL, OUTLINE_GROUPS, TIDY_PROMPT, boxMask, composeRegions, edit, fillPolygon, friendlyError,
+  kindFor, loadKey, meanHex, outline, outlinePrompt, polygonsPixels, repaintPrompt, saveKey, type GeminiItem,
 } from './gemini'
 
 interface Px { mid: Uint8ClampedArray; mw: number; mh: number }
@@ -39,12 +39,16 @@ async function photoJpeg(photo: Photo): Promise<{ jpeg: string; px: Px }> {
   return { jpeg: url.slice(url.indexOf(',') + 1), px: { mid, mw, mh } }
 }
 
-/** One Gemini area as a 0/1 map at w × h (polygon points, or a PNG mask over its box). */
+/**
+ * One Gemini area as a 0/1 map at w × h: its polygon outline, or a PNG mask over its box.
+ * Null when the outline is missing or broken (it then falls back to the box).
+ */
 async function areaMask(item: GeminiItem, w: number, h: number): Promise<Uint8Array | null> {
   const out = new Uint8Array(w * h)
   if (Array.isArray(item.mask)) {
-    fillPolygon(out, w, h, polygonPixels(item, w, h))
-    return out
+    const polys = polygonsPixels(item, w, h)
+    for (const p of polys) fillPolygon(out, w, h, p)
+    return polys.length && out.some((v) => v) ? out : null
   }
   if (typeof item.mask !== 'string' || !item.mask) return null
   const [y0, x0, y1, x1] = item.box_2d.map((v, i) => Math.round((v / 1000) * (i % 2 ? w : h)))
@@ -57,11 +61,12 @@ async function areaMask(item: GeminiItem, w: number, h: number): Promise<Uint8Ar
   ctx.drawImage(img, 0, 0, bw, bh)
   img.close()
   const d = ctx.getImageData(0, 0, bw, bh).data
+  let n = 0
   for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
     const X = x0 + x, Y = y0 + y
-    if (X >= 0 && X < w && Y >= 0 && Y < h && d[(y * bw + x) * 4] > 127) out[Y * w + X] = 1
+    if (X >= 0 && X < w && Y >= 0 && Y < h && d[(y * bw + x) * 4] > 127) { out[Y * w + X] = 1; n++ }
   }
-  return out
+  return n ? out : null
 }
 
 /** Our recolouring of the given walls, as pixels. */
@@ -95,12 +100,14 @@ export function GeminiTest({ photo, appRegions }: { photo: Photo | null; appRegi
   const [px, setPx] = useState<Px | null>(null)
   const [regions, setRegions] = useState<LabRegion[] | null>(null)
   const [raw, setRaw] = useState('')
+  const [step, setStep] = useState('')
+  const [notes, setNotes] = useState('')
   const [repaint, setRepaint] = useState<{ url: string; text: string; pixels: Uint8ClampedArray; hex: string; name: string } | null>(null)
   const [tidy, setTidy] = useState<{ url: string; text: string } | null>(null)
   const [times, setTimes] = useState<Partial<Record<Job, number>>>({})
 
   // A new photo starts fresh.
-  useEffect(() => { setPx(null); setRegions(null); setRaw(''); setRepaint(null); setTidy(null); setTimes({}); setError('') }, [photo?.id])
+  useEffect(() => { setPx(null); setRegions(null); setRaw(''); setNotes(''); setRepaint(null); setTidy(null); setTimes({}); setError('') }, [photo?.id])
 
   const matches = useMemo(() => {
     if (!catalog) return []
@@ -118,16 +125,32 @@ export function GeminiTest({ photo, appRegions }: { photo: Photo | null; appRegi
       setPx(p)
       const t = performance.now()
       if (job === 'outline') {
-        const r = await outline(outlineModel, key, jpeg)
-        setRaw(r.raw)
         const areas: { kind: RegionKind; mask: Uint8Array }[] = []
-        for (const item of r.items) {
-          const kind = kindFor(item.label)
-          if (!kind) continue
-          const mask = await areaMask(item, p.mw, p.mh).catch(() => null)
-          if (mask) areas.push({ kind, mask })
+        const replies: string[] = []
+        const missing: string[] = []
+        let boxes = 0
+        for (const [i, g] of OUTLINE_GROUPS.entries()) {
+          setStep(`Asking Gemini for the ${g.name} (${i + 1} of ${OUTLINE_GROUPS.length})…`)
+          const r = await outline(outlineModel, key, jpeg, outlinePrompt(g))
+          replies.push(`— ${g.name} —\n${r.raw}`)
+          let found = 0
+          for (const item of r.items) {
+            const kind = kindFor(item.label)
+            if (!kind) continue
+            let mask = await areaMask(item, p.mw, p.mh).catch(() => null)
+            if (!mask) { mask = boxMask(item, p.mw, p.mh); boxes++ }
+            areas.push({ kind, mask })
+            found++
+          }
+          if (!found) missing.push(g.name)
         }
-        if (!areas.length) throw new Error('Gemini answered, but without any outlines we could use. Its reply is below.')
+        setStep('')
+        setRaw(replies.join('\n\n'))
+        setNotes([
+          missing.length ? `Gemini found no ${missing.join(', ')}.` : '',
+          boxes ? `${boxes} outline${boxes > 1 ? 's' : ''} came back broken, so ${boxes > 1 ? 'they’re' : 'it’s'} shown as a plain box.` : '',
+        ].filter(Boolean).join(' '))
+        if (!areas.length) throw new Error('Gemini answered, but without any outlines we could use. Its replies are below.')
         setRegions(composeRegions(areas, p.mw, p.mh))
       } else {
         const r = await edit(editModel, key, jpeg, job === 'repaint' ? repaintPrompt(color!.name, color!.hex) : TIDY_PROMPT)
@@ -138,6 +161,7 @@ export function GeminiTest({ photo, appRegions }: { photo: Photo | null; appRegi
       setTimes((s) => ({ ...s, [job]: performance.now() - t }))
     } catch (err) {
       console.error(err)
+      setStep('')
       setError(friendlyError(err, job !== 'outline'))
     } finally {
       setBusy(null)
@@ -185,7 +209,7 @@ export function GeminiTest({ photo, appRegions }: { photo: Photo | null; appRegi
       <div className="gem-actions">
         <div>
           <button className="lab-go" onClick={() => run('outline')} disabled={!photo || !key || !!busy}>{busy === 'outline' ? 'Asking Gemini…' : 'Find surfaces with Gemini'}</button>
-          <p className="muted">Free. Gemini outlines the walls, ceiling, trim and doors; the app paints them.</p>
+          <p className="muted">Free. Gemini outlines the walls, ceiling, trim, doors, cabinets and floor one at a time (about half a minute); the app paints them.</p>
         </div>
         <div>
           <label className="gem-color">
@@ -210,7 +234,9 @@ export function GeminiTest({ photo, appRegions }: { photo: Photo | null; appRegi
         </div>
       </div>
       {!photo && <p className="muted">Pick a photo above first.</p>}
+      {step && <p className="muted" role="status">{step}</p>}
       {error && <p className="lab-error" role="alert">{error}</p>}
+      {notes && <p className="muted">{notes}</p>}
 
       {px && (regions || repaint || tidy) && (
         <div className="lab-results">
