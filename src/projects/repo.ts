@@ -32,7 +32,9 @@ export function makeRepo(db: PaintDB) {
     },
 
     async deleteProject(id: string): Promise<void> {
-      await db.transaction('rw', db.projects, db.photos, async () => {
+      await db.transaction('rw', [db.projects, db.photos, db.photoSettings], async () => {
+        const photoIds = await db.photos.where('projectId').equals(id).primaryKeys()
+        await db.photoSettings.bulkDelete(photoIds)
         await db.photos.where('projectId').equals(id).delete()
         await db.projects.delete(id)
       })
@@ -55,19 +57,26 @@ export function makeRepo(db: PaintDB) {
       return full
     },
 
+    /** `undefined` = the white-balance step hasn't been done or skipped yet. */
+    async getWhiteBalance(photoId: string): Promise<WhiteBalance | undefined> {
+      return (await db.photoSettings.get(photoId))?.whiteBalance
+    },
+
     async setWhiteBalance(photoId: string, wb: WhiteBalance): Promise<void> {
-      await db.transaction('rw', db.projects, db.photos, async () => {
+      // Never write to the photo record itself (see PhotoSettings in db.ts).
+      await db.transaction('rw', [db.projects, db.photos, db.photoSettings], async () => {
         const photo = await db.photos.get(photoId)
         if (!photo) return
-        await db.photos.update(photoId, { whiteBalance: wb })
+        await db.photoSettings.put({ photoId, whiteBalance: wb })
         await touch(photo.projectId)
       })
     },
 
     async deletePhoto(photoId: string): Promise<void> {
-      await db.transaction('rw', db.projects, db.photos, async () => {
+      await db.transaction('rw', [db.projects, db.photos, db.photoSettings], async () => {
         const photo = await db.photos.get(photoId)
         if (!photo) return
+        await db.photoSettings.delete(photoId)
         await db.photos.delete(photoId)
         await touch(photo.projectId)
       })

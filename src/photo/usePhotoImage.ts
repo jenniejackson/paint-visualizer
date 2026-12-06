@@ -2,10 +2,11 @@
  * Decode a photo's working copy into pixels and produce the display canvas,
  * with white-balance correction applied (in the worker) when enabled.
  */
-import { useEffect, useState } from 'react'
-import type { Photo } from '../projects/db'
+import { useEffect, useRef, useState } from 'react'
+import type { Photo, WhiteBalance } from '../projects/db'
 import type { RGBAImage } from '../color/whiteBalance'
 import { whiteBalancePixels } from '../workers/imageClient'
+import { db } from '../projects/db'
 
 export interface PhotoImage {
   /** Uncorrected pixels: white-balance sampling reads from these. */
@@ -14,13 +15,22 @@ export interface PhotoImage {
   version: number
 }
 
-export function usePhotoImage(photo: Photo | undefined): { image: PhotoImage | null; error: string | null } {
+export const DAMAGED_PHOTO_MESSAGE =
+  "This photo's saved copy is damaged, so it can't be opened. Please delete it and add it again."
+
+export function usePhotoImage(photo: Photo | undefined, wb: WhiteBalance | undefined): { image: PhotoImage | null; error: string | null } {
   const [base, setBase] = useState<RGBAImage | null>(null)
   const [image, setImage] = useState<PhotoImage | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const source = photo ? photo.edited ?? photo.working : undefined
+  // Decode once per photo (and when an edited copy appears), not every time
+  // the photo list re-renders with fresh Blob objects.
+  const sourceRef = useRef<Blob | undefined>(undefined)
+  sourceRef.current = photo ? photo.edited ?? photo.working : undefined
+  const sourceKey = photo ? `${photo.id}:${photo.edited ? 'edited' : 'working'}` : ''
 
   useEffect(() => {
+    const source = sourceRef.current
+    const photoId = photo?.id
     setBase(null)
     setImage(null)
     setError(null)
@@ -28,7 +38,16 @@ export function usePhotoImage(photo: Photo | undefined): { image: PhotoImage | n
     let cancelled = false
     ;(async () => {
       try {
-        const bmp = await createImageBitmap(source)
+        let bmp: ImageBitmap
+        try {
+          bmp = await createImageBitmap(source)
+        } catch (first) {
+          // The Blob handle may be stale; read a fresh one from storage once before giving up.
+          const fresh = photoId ? await db.photos.get(photoId) : undefined
+          const blob = fresh ? fresh.edited ?? fresh.working : undefined
+          if (!blob) throw first
+          bmp = await createImageBitmap(blob)
+        }
         const c = document.createElement('canvas')
         c.width = bmp.width
         c.height = bmp.height
@@ -40,15 +59,15 @@ export function usePhotoImage(photo: Photo | undefined): { image: PhotoImage | n
         if (!cancelled) setBase({ width: data.width, height: data.height, data: data.data })
       } catch (err) {
         console.error(err)
-        if (!cancelled) setError("This photo couldn't be opened.")
+        if (!cancelled) setError(DAMAGED_PHOTO_MESSAGE)
       }
     })()
     return () => {
       cancelled = true
     }
-  }, [source])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on sourceKey on purpose
+  }, [sourceKey])
 
-  const wb = photo?.whiteBalance
   const gainsKey = wb && wb.mode !== 'none' && wb.enabled ? wb.gains.join(',') : ''
 
   useEffect(() => {
@@ -58,7 +77,11 @@ export function usePhotoImage(photo: Photo | undefined): { image: PhotoImage | n
       let pixels = base.data
       if (gainsKey) {
         const gains = gainsKey.split(',').map(Number) as [number, number, number]
-        pixels = await whiteBalancePixels(base.data.slice(), gains)
+        try {
+          pixels = await whiteBalancePixels(base.data.slice(), gains)
+        } catch (err) {
+          console.error('White balance failed; showing the uncorrected photo', err)
+        }
       }
       if (cancelled) return
       const display = document.createElement('canvas')
