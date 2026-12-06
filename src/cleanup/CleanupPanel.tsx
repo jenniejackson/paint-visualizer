@@ -16,6 +16,8 @@ interface Props {
   onModel: (m: CleanupModelId) => void
   removing: boolean
   error: string | null
+  notice?: string | null
+  onDismissNotice?: () => void
   lastMs: number | null
   onUndo: () => void
   onRestore: () => void
@@ -66,6 +68,12 @@ export function CleanupPanel(p: Props) {
           </div>
         )}
         {p.error && !p.removing && <p className="cleanup-error" role="alert">{p.error}</p>}
+        {p.notice && (
+          <div className="cleanup-progress" role="status">
+            <span>{p.notice}</span>
+            <button type="button" className="link-btn" onClick={p.onDismissNotice}>OK</button>
+          </div>
+        )}
 
         {n > 0 ? (
           <section className="cleanup-section" aria-label="Removed from this photo">

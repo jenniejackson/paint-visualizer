@@ -13,6 +13,26 @@ import { drawHatch } from './hatch'
 import type { CleanupModelId } from './protocol'
 
 const MODEL_KEY = 'pv-cleanup-model'
+/**
+ * Set while a removal runs. Still set when the page loads means the page went away
+ * mid-removal: on iPad that's Safari reloading it because memory ran out.
+ */
+const RUNNING_KEY = 'pv-cleanup-running'
+/** Shown once in the panel after such a reload. */
+let reloadNotice: string | null = null
+try {
+  const was = localStorage.getItem(RUNNING_KEY)
+  if (was) {
+    localStorage.removeItem(RUNNING_KEY)
+    if (was === 'lama') {
+      localStorage.setItem(MODEL_KEY, 'migan')
+      reloadNotice = 'The page reloaded during the last removal, most likely because this device ran out of memory for the Best quality model. Clean up now uses Quick, which needs much less. You can switch back under Model.'
+    } else {
+      reloadNotice = 'The page reloaded during the last removal, most likely because this device ran out of memory. Closing other tabs and apps can help.'
+    }
+  }
+} catch { /* no storage */ }
+
 export function savedCleanupModel(): CleanupModelId {
   try { return localStorage.getItem(MODEL_KEY) === 'migan' ? 'migan' : 'lama' } catch { return 'lama' }
 }
@@ -23,6 +43,9 @@ export interface CleanupState {
   hasMarks: boolean
   removing: boolean
   error: string | null
+  /** Why the model changed after the page reloaded mid-removal, or null. */
+  notice: string | null
+  dismissNotice: () => void
   /** How long the last removal took, e.g. for "Removed in 6 s". */
   lastMs: number | null
   model: CleanupModelId
@@ -63,6 +86,8 @@ export function useCleanup(photoId: string, image: PhotoImage | null, selection:
   const [error, setError] = useState<string | null>(null)
   const [lastMs, setLastMs] = useState<number | null>(null)
   const [model, setModelState] = useState<CleanupModelId>(savedCleanupModel)
+  const [notice, setNotice] = useState(reloadNotice)
+  const dismissNotice = useCallback(() => { reloadNotice = null; setNotice(null) }, [])
   const setModel = useCallback((m: CleanupModelId) => {
     setModelState(m)
     try { localStorage.setItem(MODEL_KEY, m) } catch { /* ignore */ }
@@ -174,6 +199,7 @@ export function useCleanup(photoId: string, image: PhotoImage | null, selection:
     if (!image || !mask || removing) return
     setRemoving(true)
     setError(null)
+    try { localStorage.setItem(RUNNING_KEY, model) } catch { /* ignore */ }
     try {
       const r = await removeClutter(model, image.base, mask)
       if (!r.patch) return
@@ -201,12 +227,14 @@ export function useCleanup(photoId: string, image: PhotoImage | null, selection:
     } catch (err) {
       console.error(err)
       const msg = err instanceof Error ? err.message : ''
+      if (msg === 'cancelled') return // the panel was closed meanwhile
       setError(typeof navigator !== 'undefined' && navigator.onLine === false || /fetch|network|download/i.test(msg)
         ? 'Clean up needs to download its model once. Check the internet connection, then try again.'
         : /memory|stopped/i.test(msg) && model === 'lama'
           ? 'This device ran out of memory for the Best quality model. Try Quick (under Model, below).'
           : "That couldn't be removed on this device. Try a smaller area, or the Quick model.")
     } finally {
+      try { localStorage.removeItem(RUNNING_KEY) } catch { /* ignore */ }
       setRemoving(false)
     }
   }, [combined, image, removing, model, photoId, clearMarks, onRemoved])
@@ -218,7 +246,7 @@ export function useCleanup(photoId: string, image: PhotoImage | null, selection:
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the canvas is redrawn in place; `version` tracks it
     [hasMarks, version])
 
-  return { overlay, hasMarks, removing, error, lastMs, model, setModel, beginStroke, extendStroke, endStroke, clearMarks, keepSelection, remove, undo, restore, version,
+  return { overlay, hasMarks, removing, error, lastMs, model, setModel, beginStroke, extendStroke, endStroke, clearMarks, keepSelection, remove, undo, restore, version, notice, dismissNotice,
     canUndoMark: historyVersion >= 0 && undoStack.current.length > 0,
     canRedoMark: historyVersion >= 0 && redoStack.current.length > 0,
     undoMark, redoMark,
