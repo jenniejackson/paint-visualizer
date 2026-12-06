@@ -9,7 +9,7 @@ import type { Detection, Photo } from '../projects/db'
 import { repo } from '../projects/repo'
 import { decodeLabels, decodeMask } from '../mask'
 import { relabelPiece, type Pieces } from '../ml/relabel'
-import { detectSurfaces } from '../ml/client'
+import { DetectionStopped, detectSurfaces } from '../ml/client'
 import type { PhotoImage } from '../photo/usePhotoImage'
 import type { PaintController } from './controller'
 import { DETECTION_VERSION, type RegionKind } from '../ml/regions'
@@ -52,7 +52,9 @@ export function useDetection(photo: Photo, image: PhotoImage | null, paint: Pain
         const offline = typeof navigator !== 'undefined' && navigator.onLine === false
         setError(offline || (err instanceof Error && /fetch|network|load/i.test(err.message))
           ? 'Detecting surfaces needs to download its model once. Check the internet connection, then try again.'
-          : "Surfaces couldn't be detected on this device. You can still mark them with the brush and Select tools.")
+          : err instanceof DetectionStopped
+            ? 'Detecting stopped partway, most likely because the device ran low on memory. Close other tabs or apps, then try again.'
+            : "Surfaces couldn't be detected on this device. You can still mark them with the brush and Select tools.")
       })
       .finally(() => setRunning(false))
   }, [image, running, photo.id, onFinished])
