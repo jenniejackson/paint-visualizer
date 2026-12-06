@@ -10,7 +10,7 @@ import { gainsFromSample, grayWorldGains } from '../color/whiteBalance'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { PhotoTip } from '../ui/PhotoTip'
-import { IconBack, IconBookmark, IconBroom, IconDice, IconDrop, IconFit, IconKeyboard, IconMinus, IconPalette, IconPlus, IconRoller, IconRotate, IconSwatches, IconTrash } from '../ui/icons'
+import { IconBack, IconBookmark, IconBroom, IconDice, IconDrop, IconFit, IconForward, IconKeyboard, IconMinus, IconPalette, IconPlus, IconRoller, IconRotate, IconSwatches, IconTrash } from '../ui/icons'
 import { ColorPanel, type ColorTab } from '../colors/ColorPanel'
 import { sampleAverage } from '../color/sample'
 import { rgbToHex } from '../color/lab'
@@ -53,6 +53,16 @@ export function ProjectScreen({ projectId, photoId }: { projectId: string; photo
   const selected = photos?.find((p) => p.id === photoId) ?? photos?.[0]
 
   const select = useCallback((id: string) => navigate({ name: 'project', projectId, photoId: id }, true), [projectId])
+  // Side areas can be folded away to give the photo more room. The photo list
+  // remembers its choice; the side panel unfolds again whenever a panel is opened.
+  const [railOpen, setRailOpen] = useState(() => {
+    try { return localStorage.getItem(RAIL_KEY) !== 'closed' } catch { return true }
+  })
+  const setRail = useCallback((open: boolean) => {
+    setRailOpen(open)
+    try { localStorage.setItem(RAIL_KEY, open ? 'open' : 'closed') } catch { /* private mode */ }
+  }, [])
+  const [panelFolded, setPanelFolded] = useState(false)
   // Every room starts with Walls, Trim, Ceiling and Doors.
   useEffect(() => { void repo.ensureSurfaces(projectId) }, [projectId])
 
@@ -80,7 +90,7 @@ export function ProjectScreen({ projectId, photoId }: { projectId: string; photo
 
       {photos && photos.length > 0 && (
         <div className="project-body">
-          <aside className="photo-rail" aria-label="Photos in this room">
+          <aside className="photo-rail" aria-label="Photos in this room" hidden={!railOpen}>
             <ul className="photo-list">
               {photos.map((p) => (
                 <PhotoThumb key={p.id} photo={p} active={p.id === selected?.id} onSelect={() => select(p.id)} />
@@ -92,7 +102,10 @@ export function ProjectScreen({ projectId, photoId }: { projectId: string; photo
               <PhotoTip />
             </details>
           </aside>
-          {selected && <PhotoWorkspace key={selected.id} photo={selected} onDeleted={() => navigate({ name: 'project', projectId }, true)} />}
+          {selected && (
+            <PhotoWorkspace key={selected.id} photo={selected} onDeleted={() => navigate({ name: 'project', projectId }, true)}
+              railOpen={railOpen} onRail={setRail} panelFolded={panelFolded} onPanelFolded={setPanelFolded} />
+          )}
         </div>
       )}
     </div>
@@ -143,7 +156,21 @@ let pencilSeen = false
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
 
-function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => void }) {
+const RAIL_KEY = 'pv-photo-list'
+const PANEL_NAMES: Record<string, string> = { paint: 'Surfaces', cleanup: 'Clean up', ideas: 'Ideas', schemes: 'Schemes', colors: 'Colors' }
+
+interface WorkspaceProps {
+  photo: Photo
+  onDeleted: () => void
+  /** The photo list on the left (below in portrait) is showing. */
+  railOpen: boolean
+  onRail: (open: boolean) => void
+  /** The open side panel is folded away (it keeps its place, e.g. the surface being painted). */
+  panelFolded: boolean
+  onPanelFolded: (folded: boolean) => void
+}
+
+function PhotoWorkspace({ photo, onDeleted, railOpen, onRail, panelFolded, onPanelFolded }: WorkspaceProps) {
   // `undefined` while loading; `{ wb: undefined }` once loaded if the step hasn't been done yet.
   const wbRow = useLiveQuery(async () => ({ wb: await repo.getWhiteBalance(photo.id) }), [photo.id])
   const wb = wbRow?.wb
@@ -301,6 +328,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
 
   const openPanel = (k: PanelKind) => {
     if (k) setWbOpen(false)
+    onPanelFolded(false)
     setPanel(k)
     setPicking(false)
     setAssigning(null)
@@ -536,6 +564,10 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
   // Keyboard shortcuts (desktop).
   const panelRef = useRef(panel)
   panelRef.current = panel
+  const railRef = useRef(railOpen)
+  railRef.current = railOpen
+  const foldedRef = useRef(panelFolded)
+  foldedRef.current = panelFolded
   const closePanelRef = useRef(() => openPanel(null))
   closePanelRef.current = () => openPanel(null)
   const cleanupRef = useRef(cleanup)
@@ -567,6 +599,14 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       if (mod || e.altKey) return
       if (e.key === '\\' && hasPaint) { setHoldBefore(true); return }
       if (k === 'c' && hasPaint && !e.repeat) { setCompare((c) => !c); return }
+      if (k === 'f' && !e.repeat) {
+        // Hide both sides for the biggest photo, or bring them back.
+        const anyShowing = railRef.current || (!!panelRef.current && !foldedRef.current)
+        onRail(!anyShowing)
+        onPanelFolded(anyShowing)
+        e.preventDefault()
+        return
+      }
       if (e.key === 'Escape' && !(shaping && shape.length) && !(selectingTool && select.points.length)) { closePanel(); return }
       if (!editing) return
       if (k === 'v') setTool('move')
@@ -591,7 +631,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       window.removeEventListener('keydown', down)
       window.removeEventListener('keyup', up)
     }
-  }, [paint, editing, hasPaint, shaping, shape, finishShape, selectingTool, select, clearSelection])
+  }, [paint, editing, hasPaint, shaping, shape, finishShape, selectingTool, select, clearSelection, onRail, onPanelFolded])
   useEffect(() => { if (!hasPaint) { setCompare(false); setHoldBefore(false) } }, [hasPaint])
 
   // Simulated lighting (off while correcting white balance, which needs the photo's own light).
@@ -643,30 +683,30 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
             </button>
           )}
           <button type="button" className={panel === 'paint' ? 'btn btn-primary' : 'btn'} aria-pressed={panel === 'paint'}
-            onClick={() => openPanel(panel === 'paint' ? null : 'paint')}>
+            onClick={() => openPanel(panel === 'paint' && !panelFolded ? null : 'paint')}>
             <IconRoller /> Paint
           </button>
           <button type="button" className={panel === 'cleanup' ? 'btn btn-primary' : 'btn'} aria-pressed={panel === 'cleanup'}
-            onClick={() => openPanel(panel === 'cleanup' ? null : 'cleanup')}>
+            onClick={() => openPanel(panel === 'cleanup' && !panelFolded ? null : 'cleanup')}>
             <IconBroom /> Clean up
           </button>
           <button type="button" className={panel === 'ideas' ? 'btn btn-primary' : 'btn'} aria-pressed={panel === 'ideas'}
-            onClick={() => openPanel(panel === 'ideas' ? null : 'ideas')}>
+            onClick={() => openPanel(panel === 'ideas' && !panelFolded ? null : 'ideas')}>
             <IconPalette /> Ideas
           </button>
           <button type="button" className={panel === 'schemes' ? 'btn btn-primary' : 'btn'} aria-pressed={panel === 'schemes'}
-            onClick={() => openPanel(panel === 'schemes' ? null : 'schemes')}>
+            onClick={() => openPanel(panel === 'schemes' && !panelFolded ? null : 'schemes')}>
             <IconBookmark /> Schemes
           </button>
           <button type="button" className={panel === 'colors' && !assigning ? 'btn btn-primary' : 'btn'} aria-pressed={panel === 'colors' && !assigning}
-            onClick={() => openPanel(panel === 'colors' && !assigning ? null : 'colors')}>
+            onClick={() => openPanel(panel === 'colors' && !assigning && !panelFolded ? null : 'colors')}>
             <IconSwatches /> Colors
           </button>
           <button type="button" className="icon-btn" aria-label="Delete photo" onClick={() => setConfirmDelete(true)}><IconTrash /></button>
         </div>
       </div>
 
-      <div className="work-area">
+      <div className={panel && panelFolded ? 'work-area panel-folded' : 'work-area'}>
       <div className="stage">
       <div className="stage-view">
         <Viewer
@@ -707,6 +747,21 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
         {gestureHint && <div className="stage-hint" role="status">{gestureHint}</div>}
         {ideasRepicking && <div className="stage-hint" role="status">{TAP} the photo to pick the color again</div>}
         {surpriseHint && !gestureHint && <div className="stage-hint surprise-hint" role="status">{surpriseHint}</div>}
+        <button type="button" className="fold-tab fold-rail" aria-expanded={railOpen}
+          aria-label={railOpen ? 'Hide the photo list' : 'Show the photo list'} title={railOpen ? 'Hide photos (F hides both sides)' : 'Show photos'}
+          onClick={() => onRail(!railOpen)}>
+          {railOpen ? <IconBack width={20} height={20} /> : <IconForward width={20} height={20} />}
+          <span className="fold-label" aria-hidden="true">Photos</span>
+        </button>
+        {panel && (
+          <button type="button" className="fold-tab fold-panel" aria-expanded={!panelFolded}
+            aria-label={panelFolded ? `Show the ${PANEL_NAMES[panel]} panel` : `Hide the ${PANEL_NAMES[panel]} panel`}
+            title={panelFolded ? `Show ${PANEL_NAMES[panel]}` : `Hide ${PANEL_NAMES[panel]} (F hides both sides)`}
+            onClick={() => onPanelFolded(!panelFolded)}>
+            {panelFolded ? <IconBack width={20} height={20} /> : <IconForward width={20} height={20} />}
+            <span className="fold-label" aria-hidden="true">{PANEL_NAMES[panel]}</span>
+          </button>
+        )}
       </div>
       {/* Tool bars sit below the photo, never over it, so every part of the photo can be edited. */}
       {((image && !wbOpen && !cleaning) || cleaning || (editing && activeSurface)) && (

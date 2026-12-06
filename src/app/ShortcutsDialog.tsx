@@ -12,6 +12,7 @@ const GROUPS: { title: string; keys: [string, string][] }[] = [
       ['Arrow keys', 'Move the photo (click the photo first)'],
       ['Space + drag', 'Move the photo while painting; right-drag works too'],
       ['Double-click', 'Zoom in or back out'],
+      ['F', 'Hide the photo list and side panel for a bigger photo (again to bring them back)'],
     ],
   },
   {

@@ -268,3 +268,31 @@ kbd {
   border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 6px;
   background: var(--surface-2); font: inherit; font-size: 0.8rem; font-weight: 600;
 }
+
+/*
+ * Fold tabs on the photo's edges: hide the photo list and the side panel to
+ * give the photo more room. Wide screens: left and right edges. Portrait
+ * (both sit below the photo): bottom-left and bottom-centre, arrows pointing down/up.
+ */
+.photo-rail[hidden] { display: none; }
+.work-area.panel-folded > .color-panel { display: none; }
+.fold-tab {
+  position: absolute; z-index: 3; display: grid; place-items: center;
+  width: 30px; height: 72px; padding: 0; cursor: pointer;
+  border: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 88%, transparent); color: var(--muted);
+  box-shadow: var(--shadow); touch-action: manipulation;
+}
+.fold-label { display: none; }
+.fold-tab:hover { color: var(--text); background: var(--surface-2); }
+/* A bigger invisible hit area so the thin tab is easy to touch. */
+.fold-tab::before { content: ''; position: absolute; inset: -8px -10px; }
+.fold-rail { left: 0; top: 50%; transform: translateY(-50%); border-left: 0; border-radius: 0 10px 10px 0; }
+.fold-panel { right: 0; top: 50%; transform: translateY(-50%); border-right: 0; border-radius: 10px 0 0 10px; }
+@media (max-width: 899px) {
+  .fold-tab { width: auto; height: 30px; padding: 0 12px 0 8px; display: flex; gap: 4px; align-items: center; font: inherit; font-size: 0.8rem; font-weight: 600; }
+  .fold-label { display: inline; }
+  .fold-tab svg { transform: rotate(-90deg); }
+  .fold-rail { left: 12px; top: auto; bottom: 0; transform: none; border: 1px solid var(--border); border-bottom: 0; border-radius: 10px 10px 0 0; }
+  .fold-panel { right: auto; left: 50%; top: auto; bottom: 0; transform: translateX(-50%); border: 1px solid var(--border); border-bottom: 0; border-radius: 10px 10px 0 0; }
+  .fold-panel svg { transform: rotate(90deg); }
+}

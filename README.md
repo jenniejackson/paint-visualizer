@@ -52,7 +52,7 @@ installed app. The file format is described in `src/projects/backup.ts`.
 ## Desktop use
 
 Everything works with a mouse and keyboard: scroll to zoom, drag (or right-drag, or Space + drag
-while painting) to move the photo, and the brush follows the mouse. Press **?** in a room (or the
+while painting) to move the photo, and the brush follows the mouse. The tabs on the photo's edges fold away the photo list and the side panel (F does both). Press **?** in a room (or the
 keyboard button in the toolbar) for the list of shortcuts: tools (V S B E P), brush size ([ ]),
 undo/redo, C to compare, hold `\` for before, Esc to cancel or close the side panel.
 
