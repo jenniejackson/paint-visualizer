@@ -1,5 +1,5 @@
 /** Project and photo operations. All writes bump the project's `updatedAt` (autosave). */
-import { db as defaultDb, type Cleanup, type CleanupPatch, type Detection, type FixedElement, type PaintDB, type Photo, type Project, type RoomSizeRecord, type Scheme, type SchemeEntry, type Surface, type SurfaceKind, type WhiteBalance } from './db'
+import { db as defaultDb, type Cleanup, type CleanupPatch, type Detection, type FixedElement, type PaintDB, type Photo, type PhotoView, type RoomView, type Project, type RoomSizeRecord, type Scheme, type SchemeEntry, type Surface, type SurfaceKind, type WhiteBalance } from './db'
 import { DEFAULT_ROOM, type RoomSize } from '../schemes/estimate'
 import type { Sheen } from '../color/recolor'
 import { decodeMask, encodeLabels, encodeMask, isMaskEmpty, type Mask } from '../mask'
@@ -47,7 +47,7 @@ export function makeRepo(db: PaintDB) {
     },
 
     async deleteProject(id: string): Promise<void> {
-      await db.transaction('rw', [db.projects, db.photos, db.photoSettings, db.surfaces, db.masks, db.detections, db.cleanups, db.fixed, db.schemes, db.roomSizes], async () => {
+      await db.transaction('rw', [db.projects, db.photos, db.photoSettings, db.surfaces, db.masks, db.detections, db.cleanups, db.fixed, db.schemes, db.roomSizes, db.photoViews, db.roomViews], async () => {
         const photoIds = await db.photos.where('projectId').equals(id).primaryKeys()
         await db.photoSettings.bulkDelete(photoIds)
         await db.cleanups.bulkDelete(photoIds)
@@ -57,6 +57,8 @@ export function makeRepo(db: PaintDB) {
         await db.fixed.where('projectId').equals(id).delete()
         await db.schemes.where('projectId').equals(id).delete()
         await db.roomSizes.delete(id)
+        await db.photoViews.bulkDelete(photoIds)
+        await db.roomViews.delete(id)
         await db.photos.where('projectId').equals(id).delete()
         await db.projects.delete(id)
       })
@@ -396,6 +398,32 @@ export function makeRepo(db: PaintDB) {
       })
     },
 
+    // ----- final room view --------------------------------------------
+
+    async getRoomView(projectId: string): Promise<RoomView> {
+      return (await db.roomViews.get(projectId)) ?? { projectId, straighten: true, matchLight: true }
+    },
+
+    async setRoomView(projectId: string, patch: Partial<Omit<RoomView, 'projectId'>>): Promise<void> {
+      await db.transaction('rw', db.roomViews, async () => {
+        const prev = (await db.roomViews.get(projectId)) ?? { projectId, straighten: true, matchLight: true }
+        await db.roomViews.put({ ...prev, ...patch, projectId })
+      })
+    },
+
+    listPhotoViews(photoIds: string[]): Promise<PhotoView[]> {
+      return db.photoViews.where('photoId').anyOf(photoIds).toArray()
+    },
+
+    /** Update a photo's view settings (`manual: undefined` goes back to automatic). */
+    async setPhotoView(photoId: string, patch: Partial<Omit<PhotoView, 'photoId'>>): Promise<void> {
+      await db.transaction('rw', db.photos, db.photoViews, async () => {
+        if (!(await db.photos.where('id').equals(photoId).count())) return
+        const prev = (await db.photoViews.get(photoId)) ?? { photoId }
+        await db.photoViews.put({ ...prev, ...patch, photoId })
+      })
+    },
+
     getCleanup(photoId: string): Promise<Cleanup | undefined> {
       return db.cleanups.get(photoId)
     },
@@ -435,9 +463,10 @@ export function makeRepo(db: PaintDB) {
     },
 
     async deletePhoto(photoId: string): Promise<void> {
-      await db.transaction('rw', [db.projects, db.photos, db.photoSettings, db.masks, db.detections, db.cleanups], async () => {
+      await db.transaction('rw', [db.projects, db.photos, db.photoSettings, db.masks, db.detections, db.cleanups, db.photoViews], async () => {
         const photo = await db.photos.get(photoId)
         if (!photo) return
+        await db.photoViews.delete(photoId)
         await db.photoSettings.delete(photoId)
         await db.cleanups.delete(photoId)
         await db.detections.delete(photoId)

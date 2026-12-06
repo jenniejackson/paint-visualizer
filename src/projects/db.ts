@@ -11,6 +11,7 @@ import type { Sheen } from '../color/recolor'
 import type { RegionKind } from '../ml/regions'
 import type { TrimResult } from '../ml/analyze'
 import type { RoomSize } from '../schemes/estimate'
+import type { Straighten } from '../schemes/straighten'
 
 export interface Project {
   id: string
@@ -224,6 +225,22 @@ export interface RoomSizeRecord extends RoomSize {
   measured: boolean
 }
 
+/** How a photo is shown in the final room view: straightening found automatically, and any hand adjustment. */
+export interface PhotoView {
+  photoId: string
+  /** Found from the photo's straight edges (see src/schemes/straighten.ts). */
+  auto?: Straighten & { confidence: 'good' | 'rough' | 'none'; version: number }
+  /** Set with the sliders; replaces `auto` for this photo. */
+  manual?: Straighten
+}
+
+/** Final room view settings for a room. */
+export interface RoomView {
+  projectId: string
+  straighten: boolean
+  matchLight: boolean
+}
+
 export class PaintDB extends Dexie {
   projects!: EntityTable<Project, 'id'>
   photos!: EntityTable<Photo, 'id'>
@@ -237,6 +254,8 @@ export class PaintDB extends Dexie {
   fixed!: EntityTable<FixedElement, 'id'>
   schemes!: EntityTable<Scheme, 'id'>
   roomSizes!: EntityTable<RoomSizeRecord, 'projectId'>
+  photoViews!: EntityTable<PhotoView, 'photoId'>
+  roomViews!: EntityTable<RoomView, 'projectId'>
 
   constructor(name = 'paint-visualizer') {
     super(name)
@@ -273,6 +292,8 @@ export class PaintDB extends Dexie {
     this.version(7).stores({ fixed: 'id, projectId' })
     // v8: saved colour schemes and room measurements (shopping list).
     this.version(8).stores({ schemes: 'id, projectId', roomSizes: 'projectId' })
+    // v9: final room view straightening and settings.
+    this.version(9).stores({ photoViews: 'photoId', roomViews: 'projectId' })
   }
 }
 

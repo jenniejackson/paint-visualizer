@@ -114,6 +114,19 @@
 .final-view .pick-chip.on { border-color: #e8e9ea; box-shadow: inset 0 0 0 1px #e8e9ea; }
 .final-view .chip-dots span { box-shadow: 0 0 0 2px #2c2e31, inset 0 0 0 1px rgb(0 0 0 / 0.2); }
 .final-choose { flex: none; padding: 10px 12px 0; }
+.final-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 8px 12px 0; }
+.final-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap); font-size: 0.925rem; cursor: pointer; }
+.final-toggle input { width: 20px; height: 20px; accent-color: #86aeb2; }
+.final-tools .pick-chip { min-height: 40px; }
+.straighten-panel {
+  flex: none; display: grid; gap: 6px; margin: 8px 12px 0; padding: 10px 14px; border-radius: 12px;
+  background: #1f2022; border: 1px solid #2c2e31;
+}
+.straighten-note { font-size: 0.85rem; color: #a3a7ab; }
+.straighten-slider { display: grid; grid-template-columns: 96px 1fr 52px; align-items: center; gap: 10px; min-height: var(--tap); font-size: 0.925rem; }
+.straighten-slider input { width: 100%; accent-color: #86aeb2; }
+.straighten-slider output { text-align: right; font-variant-numeric: tabular-nums; color: #a3a7ab; }
+.straighten-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .final-stage {
   position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
   padding: 10px; touch-action: pan-y; user-select: none; -webkit-user-select: none;
