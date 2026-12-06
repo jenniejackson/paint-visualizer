@@ -8,23 +8,36 @@ import type { RegionKind } from '../ml/regions'
 const API = 'https://generativelanguage.googleapis.com/v1beta/models'
 const KEY_STORE = 'pv-gemini-key'
 
-/** Free-tier text+vision model used for outlining (editable on the page). */
-export const DEFAULT_OUTLINE_MODEL = 'gemini-3.5-flash'
+/**
+ * Free-tier model used for outlining (editable on the page). Google's segmentation docs use
+ * gemini-3.8-flash, which answers with polygon outlines; older models send PNG masks that
+ * often come back broken.
+ */
+export const DEFAULT_OUTLINE_MODEL = 'gemini-3.8-flash'
 /** Image-editing model ("Nano Banana 2"); needs billing turned on (no free tier). */
 export const DEFAULT_EDIT_MODEL = 'gemini-3.1-flash-image'
 
 export const loadKey = () => { try { return localStorage.getItem(KEY_STORE) ?? '' } catch { return '' } }
 export const saveKey = (k: string) => { try { if (k) localStorage.setItem(KEY_STORE, k); else localStorage.removeItem(KEY_STORE) } catch { /* private mode */ } }
 
-export const OUTLINE_PROMPT = `Give the segmentation masks for the surfaces in this room photo that someone might paint, plus a few fixtures:
-- "wall": painted walls (drywall or plaster) only. Include painted wall that is visible as a reflection in a mirror. Do NOT include tiled walls, glass, or mirrors themselves.
-- "ceiling": the ceiling.
-- "trim": baseboards, door and window casings, crown molding.
-- "door": doors (not glass shower doors).
-- "window": windows.
-- "cabinet": cabinets and vanities.
-- "floor": the floor.
-Make one entry per separate area (for example, each wall plane separately). Output a JSON list where each entry contains the 2D bounding box in the key "box_2d", the segmentation mask in key "mask", and the text label in the key "label", using only the labels above.`
+/**
+ * What to ask for, one surface at a time: a short list per call keeps answers small, so the
+ * model doesn't run out of room halfway (a long answer is what broke Jennie's first run).
+ */
+export const OUTLINE_GROUPS: { name: string; labels: string; what: string }[] = [
+  { name: 'walls', labels: '"wall"', what: 'the painted walls (drywall or plaster), one entry per wall plane. Include painted wall seen as a reflection in a mirror. Do not include tiled walls, glass, shower doors or the mirrors themselves' },
+  { name: 'ceiling', labels: '"ceiling"', what: 'the ceiling' },
+  { name: 'trim', labels: '"trim"', what: 'the painted trim: baseboards, door and window casings, crown molding' },
+  { name: 'doors and windows', labels: '"door" or "window"', what: 'the doors (not glass shower doors) and windows' },
+  { name: 'cabinets', labels: '"cabinet"', what: 'the cabinets and vanities' },
+  { name: 'floor', labels: '"floor"', what: 'the floor' },
+]
+
+export const outlinePrompt = (g: { labels: string; what: string }) =>
+  `Give the segmentation masks for ${g.what} in this room photo. ` +
+  'Output a JSON list of segmentation masks where each entry contains the 2D bounding box in the key "box_2d", ' +
+  'the segmentation mask in key "mask" as a polygon of [x, y] coordinates normalized to 0-1000, ' +
+  `and the text label in the key "label" (use ${g.labels}). If there are none, output [].`
 
 export interface GeminiItem { box_2d: number[]; mask: unknown; label: string }
 
@@ -41,12 +54,35 @@ export function kindFor(label: string): RegionKind | null {
   return null
 }
 
-/** The JSON list from a model reply (handles ```json fences and {"boxes": [...]} wrappers). */
+/** The JSON list from a model reply (handles ```json fences, {"boxes": [...]} wrappers and answers cut off partway). */
 export function parseItems(text: string): GeminiItem[] {
   const body = text.replace(/^[\s\S]*?```(?:json)?\s*/i, (m) => (m.includes('```') ? '' : m)).replace(/```[\s\S]*$/, '').trim()
-  const data = JSON.parse(body.startsWith('[') || body.startsWith('{') ? body : text.slice(text.search(/[[{]/)))
-  const list = Array.isArray(data) ? data : Array.isArray(data?.boxes) ? data.boxes : Array.isArray(data?.items) ? data.items : []
-  return list.filter((it: GeminiItem) => it && Array.isArray(it.box_2d) && it.box_2d.length === 4 && typeof it.label === 'string')
+  const json = body.startsWith('[') || body.startsWith('{') ? body : text.slice(Math.max(0, text.search(/[[{]/)))
+  let data: unknown
+  try {
+    data = JSON.parse(json)
+  } catch {
+    data = salvage(json)
+  }
+  const d = data as { boxes?: unknown; items?: unknown } | unknown[] | null
+  const list: unknown[] = Array.isArray(d) ? d : Array.isArray(d?.boxes) ? d.boxes : Array.isArray(d?.items) ? d.items : []
+  return list.filter((it): it is GeminiItem => {
+    const x = it as GeminiItem
+    return !!x && Array.isArray(x.box_2d) && x.box_2d.length === 4 && x.box_2d.every((v) => typeof v === 'number') && typeof x.label === 'string'
+  })
+}
+
+/** The complete entries of a list that was cut off partway (keeps every whole {...} before the break). */
+function salvage(json: string): unknown[] {
+  const start = json.indexOf('[')
+  if (start < 0) return []
+  for (let end = json.lastIndexOf('}'); end > start; end = json.lastIndexOf('}', end - 1)) {
+    try {
+      const v = JSON.parse(json.slice(start, end + 1) + ']')
+      if (Array.isArray(v)) return v
+    } catch { /* keep shortening */ }
+  }
+  return []
 }
 
 /** Fill a polygon (pixel coordinates) into a w × h 0/1 map (even-odd scanline fill). */
@@ -76,13 +112,30 @@ export function fillPolygon(out: Uint8Array, w: number, h: number, pts: [number,
  * the box when read as whole-photo coordinates, they are; otherwise they're relative to the box.
  */
 export function polygonPixels(item: GeminiItem, w: number, h: number): [number, number][] {
-  const pts = (item.mask as number[][]).filter((p) => Array.isArray(p) && p.length >= 2)
+  return polygonsPixels(item, w, h)[0] ?? []
+}
+
+const isPoint = (p: unknown): p is number[] => Array.isArray(p) && p.length >= 2 && typeof p[0] === 'number' && typeof p[1] === 'number'
+
+/** Every polygon of an area in photo pixels (a mask may be one polygon or a list of them). */
+export function polygonsPixels(item: GeminiItem, w: number, h: number): [number, number][][] {
+  if (!Array.isArray(item.mask)) return []
+  const polys: number[][][] = isPoint(item.mask[0]) ? [item.mask as number[][]] : (item.mask as unknown[]).filter(Array.isArray).map((p) => (p as unknown[]).filter(isPoint))
   const [by0, bx0, by1, bx1] = item.box_2d
   const tol = 15
-  const inBox = pts.every(([x, y]) => x >= bx0 - tol && x <= bx1 + tol && y >= by0 - tol && y <= by1 + tol)
-  return pts.map(([x, y]) => inBox
+  const all = polys.flat()
+  const inBox = all.every(([x, y]) => x >= bx0 - tol && x <= bx1 + tol && y >= by0 - tol && y <= by1 + tol)
+  return polys.filter((p) => p.length >= 3).map((pts) => pts.map(([x, y]): [number, number] => inBox
     ? [(x / 1000) * w, (y / 1000) * h]
-    : [((bx0 + (x / 1000) * (bx1 - bx0)) / 1000) * w, ((by0 + (y / 1000) * (by1 - by0)) / 1000) * h])
+    : [((bx0 + (x / 1000) * (bx1 - bx0)) / 1000) * w, ((by0 + (y / 1000) * (by1 - by0)) / 1000) * h]))
+}
+
+/** The area's box as a 0/1 map: used when its outline came back broken. */
+export function boxMask(item: GeminiItem, w: number, h: number): Uint8Array {
+  const out = new Uint8Array(w * h)
+  const [y0, x0, y1, x1] = item.box_2d
+  fillPolygon(out, w, h, [[(x0 / 1000) * w, (y0 / 1000) * h], [(x1 / 1000) * w, (y0 / 1000) * h], [(x1 / 1000) * w, (y1 / 1000) * h], [(x0 / 1000) * w, (y1 / 1000) * h]])
+  return out
 }
 
 /** Painting order: later kinds win where Gemini's areas overlap (small things sit on top of walls). */
@@ -102,16 +155,26 @@ async function call(model: string, key: string, body: unknown): Promise<{ candid
   return json
 }
 
-/** Asks Gemini for surface outlines of a JPEG (base64). */
-export async function outline(model: string, key: string, jpeg64: string): Promise<{ items: GeminiItem[]; raw: string }> {
-  const contents = [{ parts: [{ text: OUTLINE_PROMPT }, { inline_data: { mime_type: 'image/jpeg', data: jpeg64 } }] }]
+/** Asks Gemini for outlines of one group of surfaces in a JPEG (base64). */
+export async function outline(model: string, key: string, jpeg64: string, prompt: string): Promise<{ items: GeminiItem[]; raw: string }> {
+  const contents = [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: jpeg64 } }] }]
+  const ask = async () => {
+    try {
+      // Thinking off (minimal) gives better outlines, per Google's docs.
+      return await call(model, key, { contents, generationConfig: { responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'minimal' } } })
+    } catch (err) {
+      if ((err as { status?: number }).status !== 400 || !/think/i.test((err as Error).message)) throw err
+      return call(model, key, { contents, generationConfig: { responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } } })
+    }
+  }
   let r
   try {
-    // Thinking off (minimal) gives better outlines, per Google's docs.
-    r = await call(model, key, { contents, generationConfig: { responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'minimal' } } })
+    r = await ask()
   } catch (err) {
-    if ((err as { status?: number }).status !== 400 || !/think/i.test((err as Error).message)) throw err
-    r = await call(model, key, { contents, generationConfig: { responseMimeType: 'application/json' } })
+    // Free keys allow only a few requests a minute: wait once and try again.
+    if ((err as { status?: number }).status !== 429) throw err
+    await new Promise((res) => setTimeout(res, 20000))
+    r = await ask()
   }
   const raw = (r.candidates?.[0]?.content?.parts ?? []).filter((p) => p.text && !p.thought).map((p) => p.text).join('')
   return { items: parseItems(raw), raw }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { composeRegions, fillPolygon, friendlyError, kindFor, meanHex, parseItems, polygonPixels } from '../src/lab/gemini'
+import { OUTLINE_GROUPS, boxMask, composeRegions, fillPolygon, friendlyError, kindFor, meanHex, outlinePrompt, parseItems, polygonPixels, polygonsPixels } from '../src/lab/gemini'
 
 describe('Gemini test helpers', () => {
   it('maps Gemini labels to our regions', () => {
@@ -29,10 +29,10 @@ describe('Gemini test helpers', () => {
 
   it('reads polygon points as whole-photo or box-relative coordinates', () => {
     const box = [200, 400, 600, 800] // ymin xmin ymax xmax
-    const abs = polygonPixels({ box_2d: box, mask: [[400, 200], [800, 600]], label: 'wall' }, 1000, 500)
-    expect(abs).toEqual([[400, 100], [800, 300]])
-    const rel = polygonPixels({ box_2d: box, mask: [[0, 0], [1000, 1000]], label: 'wall' }, 1000, 500)
-    expect(rel).toEqual([[400, 100], [800, 300]])
+    const abs = polygonPixels({ box_2d: box, mask: [[400, 200], [800, 600], [400, 600]], label: 'wall' }, 1000, 500)
+    expect(abs).toEqual([[400, 100], [800, 300], [400, 300]])
+    const rel = polygonPixels({ box_2d: box, mask: [[0, 0], [1000, 1000], [0, 1000]], label: 'wall' }, 1000, 500)
+    expect(rel).toEqual([[400, 100], [800, 300], [400, 300]])
   })
 
   it('puts trim and doors on top of walls', () => {
@@ -54,5 +54,32 @@ describe('Gemini test helpers', () => {
     expect(friendlyError(err, true)).toMatch(/billing/)
     expect(friendlyError(err, false)).toMatch(/free limit/)
     expect(friendlyError(Object.assign(new Error('API key not valid'), { status: 400 }), false)).toMatch(/didn’t accept the key/)
+  })
+
+  it('keeps the whole entries of an answer that was cut off partway', () => {
+    const a = { box_2d: [638, 0, 1000, 298], label: 'cabinet', mask: 'data:image/png;base64,iVBORw0KGgo' }
+    const cut = '[\n' + JSON.stringify(a) + ',\n  {"box_2d": [0, 0, 600, 1000], "label": "wall", "mask": "data:image/png;base64,AAAA/+/+/+/+'
+    expect(parseItems(cut)).toEqual([a])
+    expect(parseItems('[{"box_2d": [0, 0')).toEqual([])
+  })
+
+  it('reads a mask made of several polygons', () => {
+    const item = { box_2d: [0, 0, 1000, 1000], label: 'wall', mask: [[[0, 0], [500, 0], [500, 500]], [[600, 600], [900, 600], [900, 900]]] }
+    expect(polygonsPixels(item, 100, 100)).toHaveLength(2)
+    expect(polygonsPixels({ ...item, mask: 'garbage' }, 100, 100)).toEqual([])
+  })
+
+  it('falls back to the box', () => {
+    const m = boxMask({ box_2d: [0, 500, 500, 1000], label: 'wall', mask: null }, 10, 10)
+    expect(m.reduce((a, b) => a + b, 0)).toBe(25)
+    expect(m[0 * 10 + 7]).toBe(1)
+    expect(m[7 * 10 + 7]).toBe(0)
+  })
+
+  it('asks for one group at a time, as polygons', () => {
+    expect(OUTLINE_GROUPS.map((g) => g.name)).toContain('walls')
+    const p = outlinePrompt(OUTLINE_GROUPS[0])
+    expect(p).toMatch(/polygon/)
+    expect(p).toMatch(/"wall"/)
   })
 })
