@@ -9,6 +9,7 @@
 import { featherMask, maskBounds, type Mask, type Rect } from '../mask'
 import { recolorInto, regionStats, type RegionStats, type Sheen } from '../color/recolor'
 import { hexToLab } from '../color/lab'
+import { applyGains, type Gains } from '../color/whiteBalance'
 
 export interface PaintLayerSpec {
   id: string
@@ -71,7 +72,7 @@ export class PaintRenderer {
    * With `transparent`, only the paint is returned (alpha = coverage), for
    * drawing surfaces that sit above the one being edited.
    */
-  composite(layers: PaintLayerSpec[], transparent = false): Uint8ClampedArray {
+  composite(layers: PaintLayerSpec[], transparent = false, light: Gains | null = null): Uint8ClampedArray {
     if (!this.base) throw new Error('No photo loaded')
     const out = transparent ? new Uint8ClampedArray(this.base.length) : this.base.slice()
     for (const l of layers) {
@@ -84,6 +85,8 @@ export class PaintRenderer {
       }
       recolorInto(this.base, out, this.width, e.feathered.data, { target: hexToLab(l.hex), sheen: l.sheen, stats: e.stats }, rect, transparent)
     }
+    // Simulated lighting applies to the finished picture (paint and room alike).
+    if (light) applyGains(out, light, out)
     return out
   }
 
@@ -91,12 +94,13 @@ export class PaintRenderer {
    * One surface's paint over the whole photo (no mask), using that surface's
    * current shading statistics. The app masks it on screen while you brush.
    */
-  layer(spec: PaintLayerSpec): Uint8ClampedArray {
+  layer(spec: PaintLayerSpec, light: Gains | null = null): Uint8ClampedArray {
     if (!this.base) throw new Error('No photo loaded')
     const e = this.entry(spec.id)
     const stats = e?.stats ?? regionStats(this.base, null)
     const out = this.base.slice()
     recolorInto(this.base, out, this.width, null, { target: hexToLab(spec.hex), sheen: spec.sheen, stats })
+    if (light) applyGains(out, light, out)
     return out
   }
 }

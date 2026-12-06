@@ -15,8 +15,8 @@ export type WorkerRequest =
   | { id: number; type: 'paint:base'; pixels: Uint8ClampedArray; width: number; height: number }
   | { id: number; type: 'paint:mask'; surfaceId: string; data: Uint8Array }
   | { id: number; type: 'paint:dropMask'; surfaceId: string }
-  | { id: number; type: 'paint:composite'; layers: PaintLayerSpec[]; transparent?: boolean }
-  | { id: number; type: 'paint:layer'; layer: PaintLayerSpec }
+  | { id: number; type: 'paint:composite'; layers: PaintLayerSpec[]; transparent?: boolean; light?: Gains | null }
+  | { id: number; type: 'paint:layer'; layer: PaintLayerSpec; light?: Gains | null }
 
 export type WorkerResponse = { id: number; ok: true; result: unknown } | { id: number; ok: false; error: string }
 
@@ -49,7 +49,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
       self.postMessage({ id: msg.id, ok: true, result: null } satisfies WorkerResponse)
     } else if (msg.type === 'paint:composite' || msg.type === 'paint:layer') {
       if (!painter.hasBase) throw new Error('NO_BASE')
-      const out = msg.type === 'paint:composite' ? painter.composite(msg.layers, msg.transparent) : painter.layer(msg.layer)
+      const out = msg.type === 'paint:composite' ? painter.composite(msg.layers, msg.transparent, msg.light ?? null) : painter.layer(msg.layer, msg.light ?? null)
       self.postMessage({ id: msg.id, ok: true, result: out } satisfies WorkerResponse, [out.buffer])
     }
   } catch (err) {

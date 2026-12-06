@@ -24,6 +24,8 @@ import { SurfacesPanel } from '../paint/SurfacesPanel'
 import { colorOf } from '../paint/surfaceColor'
 import { MAX_BRUSH, MIN_BRUSH, ToolDock, type ShapeMode, type Tool } from '../paint/ToolDock'
 import { CompareButtons, SplitDivider } from '../paint/CompareControls'
+import { LightingControl } from '../paint/LightingControl'
+import { LIGHTING_PRESETS, lightingGains } from '../color/lighting'
 import { pressureRadius, type Pt } from '../mask'
 import { useDetection } from '../paint/useDetection'
 import { SuggestionsPanel, type Assignment } from '../paint/SuggestionsPanel'
@@ -123,6 +125,9 @@ const SELECT_TINT: [number, number, number] = [47, 111, 159]
 /** Detected regions are added in this order, so later ones (trim) win where they overlap. */
 const APPLY_ORDER: RegionKind[] = ['walls', 'ceiling', 'floor', 'window', 'cabinets', 'door', 'trim']
 const KIND_FOR_REGION: Partial<Record<RegionKind, string>> = { walls: 'walls', ceiling: 'ceiling', door: 'door', trim: 'trim' }
+/** Simulated lighting chosen per room, kept while switching photos (for this visit). */
+const roomLight = new Map<string, number>()
+
 /** Once an Apple Pencil is used, fingers move the photo and only the pencil paints (like drawing apps). */
 let pencilSeen = false
 
@@ -169,6 +174,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
   const [compare, setCompare] = useState(false)
   const [split, setSplit] = useState(0.5)
   const [holdBefore, setHoldBefore] = useState(false)
+  const [lightIndex, setLightIndex] = useState(() => roomLight.get(photo.projectId) ?? 0)
   const [pencilHint, setPencilHint] = useState(false)
   const hover = useRef<{ p: Point; scale: number } | null>(null)
   useEffect(() => {
@@ -480,10 +486,16 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
   }, [paint, editing, hasPaint, shaping, shape, finishShape, selectingTool, select, clearSelection])
   useEffect(() => { if (!hasPaint) { setCompare(false); setHoldBefore(false) } }, [hasPaint])
 
+  // Simulated lighting (off while correcting white balance, which needs the photo's own light).
+  const lightGains = useMemo(() => (wbOpen ? null : lightingGains(LIGHTING_PRESETS[lightIndex])), [lightIndex, wbOpen])
+  useEffect(() => { paint?.setLight(lightGains) }, [paint, lightGains])
+  useEffect(() => { roomLight.set(photo.projectId, lightIndex) }, [photo.projectId, lightIndex])
+
   const wbApplied = wb && wb.mode !== 'none'
   const showBefore = holdBefore && hasPaint
   const after = paint?.after ?? null
-  const source = image ? (showBefore ? image.display : after ?? image.display) : null
+  const before = (lightGains && paint?.before) || image?.display || null
+  const source = image ? (showBefore ? before : after ?? image.display) : null
 
   return (
     <main className="workspace">
@@ -531,7 +543,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           onTap={sampling || shaping || selectingTool ? onTap : undefined}
           pointerTool={pointerTool}
           onHover={brushing ? onHover : undefined}
-          beforeSource={image?.display}
+          beforeSource={before}
           split={compare && !showBefore && hasPaint ? split : null}
           drawImageSpace={
             panel === 'detect' && suggestOverlay && !showBefore ? (ctx) => ctx.drawImage(suggestOverlay, 0, 0)
@@ -546,8 +558,11 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           label={`Photo: ${photo.name}`}
         />
         {compare && hasPaint && !showBefore && <SplitDivider split={split} onSplit={setSplit} />}
-        {hasPaint && !wbOpen && (
-          <CompareButtons compare={compare} onCompare={setCompare} onHold={setHoldBefore} />
+        {image && !wbOpen && (
+          <div className="compare-buttons">
+            <LightingControl index={lightIndex} onIndex={setLightIndex} />
+            {hasPaint && <CompareButtons compare={compare} onCompare={setCompare} onHold={setHoldBefore} />}
+          </div>
         )}
         {showBefore && <div className="stage-hint" role="status">Before</div>}
         {!image && !error && <div className="stage-status" role="status">Loading photo…</div>}
