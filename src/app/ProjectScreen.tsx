@@ -4,7 +4,7 @@ import { db, type Photo } from '../projects/db'
 import { repo } from '../projects/repo'
 import { UploadPanel } from '../photo/UploadPanel'
 import { usePhotoImage } from '../photo/usePhotoImage'
-import { Viewer, type PointerTool, type ViewerHandle } from '../viewer/Viewer'
+import { Viewer, type HandleDrag, type PointerTool, type ViewerHandle } from '../viewer/Viewer'
 import type { Point } from '../viewer/transform'
 import { gainsFromSample, grayWorldGains } from '../color/whiteBalance'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
@@ -380,6 +380,28 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
   }, [paint, shapeMode])
 
   const shaping = editing && tool === 'shape'
+  const [dragCorner, setDragCorner] = useState(-1)
+  const shapeHandles = useMemo<HandleDrag | undefined>(() => {
+    if (!shaping || !image || !shape.length) return undefined
+    const { width, height } = image.base
+    return {
+      hit: (p, scale) => {
+        // Nearest corner within a finger's reach.
+        let best = -1, bestD = 22
+        shape.forEach((c, i) => {
+          const d = Math.hypot(c.x - p.x, c.y - p.y) * scale
+          if (d < bestD) { best = i; bestD = d }
+        })
+        return best
+      },
+      move: (i, p) => {
+        setDragCorner(i)
+        const x = Math.min(width, Math.max(0, p.x)), y = Math.min(height, Math.max(0, p.y))
+        setShape((s) => s.map((c, j) => (j === i ? { x, y } : c)))
+      },
+      end: () => setDragCorner(-1),
+    }
+  }, [shaping, image, shape])
   const sampling = wbOpen || picking
   const addSelectPoint = select.addPoint
   const onTap = useCallback(
@@ -524,7 +546,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           ctx.stroke()
         }
         pts.forEach((p, i) => {
-          const r = i === 0 && pts.length >= 3 ? 10 : 5
+          const r = i === dragCorner ? 9 : i === 0 && pts.length >= 3 ? 10 : 5
           ctx.fillStyle = i === 0 && pts.length >= 3 ? 'rgba(255,255,255,0.35)' : '#fff'
           ctx.strokeStyle = 'rgba(0,0,0,0.6)'
           ctx.lineWidth = 1.5
@@ -562,7 +584,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       ctx.strokeStyle = '#fff'
       ctx.beginPath(); ctx.arc(s.x, s.y, 9, 0, Math.PI * 2); ctx.stroke()
     },
-    [wbOpen, wb, panel, colorTab, pickPoint, matchHex, shaping, shape, brushing, brush, selectingTool, cleanSelecting, ideasSelecting, select.points],
+    [wbOpen, wb, panel, colorTab, pickPoint, matchHex, shaping, shape, dragCorner, brushing, brush, selectingTool, cleanSelecting, ideasSelecting, select.points],
   )
 
   // Keyboard shortcuts (desktop).
@@ -693,6 +715,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           version={(image?.version ?? 0) * 1000 + (after ? 1 : 0)}
           onTap={sampling || shaping || selectingTool || cleanSelecting || fixing || ideasSelecting || ideasRepicking ? onTap : undefined}
           pointerTool={pointerTool}
+          handles={shapeHandles}
           onDoubleTap={brushing ? toggleEraser : undefined}
           onMultiTap={editing || cleaning ? multiTap : undefined}
           onHover={brushing ? onHover : undefined}

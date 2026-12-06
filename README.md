@@ -168,7 +168,8 @@ the room; the area it covers is marked separately in each photo.
      **tap with two fingers** to undo and **three fingers** to redo. (The Pencil's own double-tap
      on its side isn't available to web pages, so a finger double-tap does that job.)
    - **Shape** for straight edges (trim, door frames): tap the corners, then tap the first corner
-     again or **Finish shape**. **Cut out** removes a shape instead.
+     again or **Finish shape**. Drag any corner dot to move it before you finish. **Cut out** removes a
+     shape instead.
    - **Move** to pan and zoom without painting. Two fingers always pinch and pan.
    - **Undo / Redo**, and **Show area** to tint the marked area (handy when the new color is close
      to the old one).

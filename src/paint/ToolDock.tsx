@@ -91,6 +91,7 @@ export function ToolDock(p: Props) {
               <>
                 <button type="button" className="dock-text-btn" onClick={p.onCancelShape}>Cancel</button>
                 <button type="button" className="dock-text-btn strong" disabled={p.shapePoints < 3} onClick={p.onFinishShape}>Finish shape</button>
+                <span className="dock-note">Drag a dot to move it</span>
               </>
             ) : (
               <span className="dock-note">Tap corners, then tap the first one</span>
