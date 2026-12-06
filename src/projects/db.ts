@@ -207,6 +207,12 @@ export interface Scheme {
   projectId: string
   name: string
   entries: SchemeEntry[]
+  /**
+   * The colours that make up this scheme's palette (Behr codes), kept even if
+   * no surface uses one after editing, so colours can be swapped between
+   * surfaces. Missing on older schemes: the entries' colours are used.
+   */
+  palette?: string[]
   createdAt: number
   updatedAt: number
 }

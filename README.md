@@ -204,7 +204,8 @@ mask edges are softened slightly. Details: `src/color/recolor.ts`.
 Tap **Schemes** in a room.
 
 - **Save as a scheme** keeps the colors and sheens on the photo now (named after the wall color; rename it any time).
-  Each saved scheme can be put back on the photo (**Show on photo**), renamed, duplicated, replaced with the colors on
+  Each saved scheme can be put back on the photo (**Show on photo**), edited (**Edit colors**: for each surface,
+  pick from only that scheme's own palette colors, plus its sheen; changes show on the photo and are saved), renamed, duplicated, replaced with the colors on
   the photo, or deleted. The card for the scheme on the photo is outlined. A scheme covers every surface; surfaces added
   after it was saved are left unpainted when it's put back.
 - Liked a **Surprise me** palette (or any palette in Ideas)? Tap **Save** next to Surprise me, or **Save as a scheme** on

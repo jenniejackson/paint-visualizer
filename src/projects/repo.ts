@@ -286,6 +286,7 @@ export function makeRepo(db: PaintDB) {
           id: newId(), projectId, name: name.trim() || `Scheme ${count + 1}`,
           entries: surfaces.map((s) => schemeEntry(s)), createdAt: now, updatedAt: now,
         }
+        scheme.palette = schemePalette(scheme)
         await db.schemes.add(scheme)
         await touch(projectId)
         return scheme
@@ -298,7 +299,8 @@ export function makeRepo(db: PaintDB) {
         const scheme = await db.schemes.get(id)
         if (!scheme) return
         const surfaces = (await db.surfaces.where('projectId').equals(scheme.projectId).toArray()).sort((a, b) => a.order - b.order)
-        await db.schemes.update(id, { entries: surfaces.map((s) => schemeEntry(s)), updatedAt: Date.now() })
+        const entries = surfaces.map((s) => schemeEntry(s))
+        await db.schemes.update(id, { entries, palette: schemePalette({ entries }), updatedAt: Date.now() })
         await touch(scheme.projectId)
       })
     },
@@ -323,10 +325,38 @@ export function makeRepo(db: PaintDB) {
 
     /** Change one surface's sheen in a saved scheme (from the shopping list). */
     async setSchemeSheen(id: string, surfaceId: string, sheen: Sheen): Promise<void> {
-      await db.transaction('rw', db.schemes, async () => {
+      await this.editSchemeEntry(id, surfaceId, { sheen }, false)
+    },
+
+    /**
+     * Change one surface's colour or sheen in a saved scheme. The palette keeps
+     * every colour it had. With `onRoom`, the room's surface changes too (used
+     * while the scheme is on the photo, so the edit shows straight away).
+     */
+    async editSchemeEntry(id: string, surfaceId: string, patch: { colorCode?: string | null; sheen?: Sheen }, onRoom: boolean): Promise<void> {
+      await db.transaction('rw', db.projects, db.surfaces, db.schemes, async () => {
         const s = await db.schemes.get(id)
         if (!s) return
-        await db.schemes.update(id, { entries: s.entries.map((e) => (e.surfaceId === surfaceId ? { ...e, sheen } : e)), updatedAt: Date.now() })
+        const palette = schemePalette(s)
+        const apply = (e: SchemeEntry): SchemeEntry => ({
+          ...e,
+          ...(patch.colorCode !== undefined ? { colorCode: patch.colorCode ?? undefined } : {}),
+          ...(patch.sheen ? { sheen: patch.sheen } : {}),
+        })
+        let entries = s.entries.map((e) => (e.surfaceId === surfaceId ? apply(e) : e))
+        if (!entries.some((e) => e.surfaceId === surfaceId)) {
+          const surface = await db.surfaces.get(surfaceId)
+          if (surface) entries = [...entries, apply(schemeEntry({ ...surface, colorCode: undefined }))]
+        }
+        if (patch.colorCode && !palette.includes(patch.colorCode)) palette.push(patch.colorCode)
+        await db.schemes.update(id, { entries, palette, updatedAt: Date.now() })
+        if (onRoom) {
+          const surfacePatch: Partial<Surface> = {}
+          if (patch.colorCode !== undefined) surfacePatch.colorCode = patch.colorCode ?? undefined
+          if (patch.sheen) surfacePatch.sheen = patch.sheen
+          await db.surfaces.update(surfaceId, surfacePatch)
+          await touch(s.projectId)
+        }
       })
     },
 
@@ -417,6 +447,13 @@ export function makeRepo(db: PaintDB) {
       })
     },
   }
+}
+
+/** The colours in a scheme's palette, in order, without repeats. */
+export function schemePalette(s: Pick<Scheme, 'entries' | 'palette'>): string[] {
+  const out: string[] = []
+  for (const c of [...(s.palette ?? []), ...s.entries.map((e) => e.colorCode)]) if (c && !out.includes(c)) out.push(c)
+  return out
 }
 
 function schemeEntry(s: Surface): SchemeEntry {
