@@ -434,6 +434,12 @@ export class PaintController {
     const c = ctx2d(this.liveCanvas)
     const w = r.x1 - r.x0, h = r.y1 - r.y0
     c.save()
+    // Clip first: 'destination-in' otherwise clears the whole canvas outside the
+    // drawn rectangle, which wiped earlier parts of a stroke (only the latest
+    // stamp, a "dot", stayed visible until the pencil lifted).
+    c.beginPath()
+    c.rect(r.x0, r.y0, w, h)
+    c.clip()
     c.clearRect(r.x0, r.y0, w, h)
     c.drawImage(this.layerCanvas, r.x0, r.y0, w, h, r.x0, r.y0, w, h)
     c.globalCompositeOperation = 'destination-in'
