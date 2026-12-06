@@ -192,7 +192,8 @@ export async function importRoom(db: PaintDB, file: Blob): Promise<Project> {
   const photo = (old: string | undefined) => (old === undefined ? undefined : photoIds.get(old))
   const now = Date.now()
 
-  const project: Project = { ...room.project, id: projectId, updatedAt: now }
+  const project: Project = { ...room.project, id: projectId, updatedAt: now, coverPhotoId: photo(room.project.coverPhotoId) }
+  if (project.coverPhotoId === undefined) delete project.coverPhotoId
   const photos = (room.photos ?? []).map((p: any) => ({ ...p, id: mapId(photoIds, p.id), projectId }))
   const surfaces = (room.surfaces ?? []).map((s: any) => ({ ...s, id: mapId(surfaceIds, s.id), projectId }))
   const known = <T extends { photoId?: string }>(rows: T[]) => rows.filter((r) => r.photoId !== undefined && photoIds.has(r.photoId))

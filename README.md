@@ -98,7 +98,12 @@ tests/        Vitest unit tests
 ### White balance
 Tap something white or neutral gray, use **Auto-correct** (gray-world), or **Skip**. The
 correction is three per-channel gains applied in linear light, normalised so brightness doesn't
-change. It's stored per photo and can be toggled on and off or redone later.
+change. It's stored per photo and can be toggled on and off or redone later from the **Photo** menu
+(which also holds Clean up and Delete photo).
+
+A small **Getting started** card walks a first-time user through choosing a color, marking where it goes and
+comparing before and after; it hides once done or closed. Each room's card on the rooms screen shows a small
+picture of the painted room with its colors.
 
 ### Color ideas (harmony)
 Tap **Ideas** in a room. "What stays in the room" lists the fixed elements: anything tapped in the photo with Select, and close-up photos (draw around
@@ -109,8 +114,8 @@ Palettes are rule-based and Behr-only (`src/harmony/palettes.ts`): safe neutrals
 monochromatic, analogous, complementary and triadic schemes built from the room's most noticeable color. Every palette
 has Walls, Trim (a white matching the walls' undertone, clearly lighter), Ceiling (lighter than the walls) and
 Door/Accent (at least 25 LRV from the walls). Walls that clash with the room's undertones are never suggested.
-**Use this palette** sets Walls, Trim, Ceiling and Doors (and any surface named "accent"); **Undo** puts back the colors
-from before. **Surprise me** (in Ideas and under the photo) picks a random scheme, lightness and nearby Behr color each
+**Try it on the photo** sets Walls, Trim, Ceiling and Doors (and any surface named "accent"); **Undo** puts back the colors
+from before. **Surprise me** (in Ideas, and under the photo while Ideas is folded away) picks a random scheme, lightness and nearby Behr color each
 tap, never repeating the last 20 wall colors. Back and Forward step through this visit's surprises. A mood or style
 (Moody, Earthy, Coastal, Japandi, Mid-century modern, and Los Feliz/LA styles such as Spanish Colonial Revival and
 California Craftsman; see `MOODS`) narrows the walls' lightness, colorfulness and hues, while the room still picks which
@@ -180,8 +185,8 @@ the room; the area it covers is marked separately in each photo.
    - **Undo / Redo**, and **Show area** to tint the marked area (handy when the new color is close
      to the old one).
 3. Pick a **sheen** per surface (Flat to High-Gloss). Glossier sheens show slightly stronger highlights.
-4. **Compare** shows a draggable before/after divider; **Hold for before** shows the unpainted photo
-   while you hold it. The eye button hides a surface.
+4. **Before / after**: tap it for a draggable before/after divider, or press and hold it to see the
+   unpainted photo while you hold. The eye button hides a surface.
 
 **Lighting** (top right of the photo) previews the room in other light: morning, overcast, golden hour
 or lamp light. It shifts the light's color and brightness over the painted photo (and the "before"),
@@ -253,7 +258,7 @@ These views paint photos off screen (`src/schemes/roomRender.ts`) in their own s
 1600 to 1800 px, so the photo you're editing isn't disturbed and memory stays low on the iPad.
 
 ### Clean up (clutter removal)
-Tap **Clean up** above the photo to erase clutter like clothes on the floor or things on a counter:
+Choose **Clean up** in the **Photo** menu above the photo to erase clutter like clothes on the floor or things on a counter:
 
 1. With **Tap**, tap a thing and Segment Anything outlines it (hatched). **Exclude** takes a part back out.
    **Mark another** keeps it marked so you can tap the next thing. **Brush** marks by hand (include the

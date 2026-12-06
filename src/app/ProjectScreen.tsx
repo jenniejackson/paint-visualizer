@@ -9,8 +9,10 @@ import type { Point } from '../viewer/transform'
 import { gainsFromSample, grayWorldGains } from '../color/whiteBalance'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { ShortcutsDialog } from './ShortcutsDialog'
+import { PhotoMenu } from './PhotoMenu'
+import { GettingStarted } from './GettingStarted'
 import { PhotoTip } from '../ui/PhotoTip'
-import { IconBack, IconBookmark, IconBroom, IconDice, IconDrop, IconFit, IconForward, IconKeyboard, IconMinus, IconPalette, IconPlus, IconRoller, IconRotate, IconSwatches, IconTrash } from '../ui/icons'
+import { IconBack, IconBookmark, IconDice, IconFit, IconForward, IconKeyboard, IconMinus, IconPalette, IconPlus, IconRoller, IconRotate, IconSwatches } from '../ui/icons'
 import { ColorPanel, type ColorTab } from '../colors/ColorPanel'
 import type { PhotoPick } from '../colors/MatchTab'
 import { NEUTRAL_SCENE, paintFromPhoto, sceneLight } from '../color/recolor'
@@ -260,6 +262,9 @@ function PhotoWorkspace({ photo, onDeleted, railOpen, onRail, panelFolded, onPan
   const [compare, setCompare] = useState(false)
   const [split, setSplit] = useState(0.5)
   const [holdBefore, setHoldBefore] = useState(false)
+  // For the getting-started guide: has before/after been tried on this photo?
+  const [compared, setCompared] = useState(false)
+  if ((compare || holdBefore) && !compared) setCompared(true)
   const [lightIndex, setLightIndex] = useState(() => roomLight.get(photo.projectId) ?? 0)
   const [pencilHint, setPencilHint] = useState(false)
   const [cleanupTool, setCleanupTool] = useState<CleanupTool>(workspaceUi.cleanupTool)
@@ -351,6 +356,44 @@ function PhotoWorkspace({ photo, onDeleted, railOpen, onRail, panelFolded, onPan
     [surfaces, catalog, assigning, preview],
   )
   useEffect(() => { paint?.setSurfaces(paintSpecs) }, [paint, paintSpecs])
+
+  // Keep a small painted picture of the room for its card on the rooms screen
+  // (only the finished look: not while previewing a color or under simulated lighting).
+  const afterVersion = paint?.afterVersion ?? 0
+  const editVersion = paint?.editVersion ?? 0
+  const paintedNow = !!paint?.hasPaint
+  const paintLoaded = !!paint?.isLoaded
+  useEffect(() => {
+    if (!paint || assigning || lightIndex !== 0) return
+    if (!paintedNow) {
+      if (!paintLoaded) return
+      // All paint on this photo was cleared: go back to the plain photo on the room's card.
+      const t = setTimeout(() => {
+        void db.projects.where('id').equals(photo.projectId).modify((p) => {
+          if (p.coverPhotoId === photo.id) { delete p.cover; delete p.coverColors; delete p.coverPhotoId }
+        })
+      }, 1500)
+      return () => clearTimeout(t)
+    }
+    const t = setTimeout(() => {
+      const w = paint.width, h = paint.height
+      const scale = Math.min(1, 480 / Math.max(w, h))
+      const c = document.createElement('canvas')
+      c.width = Math.round(w * scale)
+      c.height = Math.round(h * scale)
+      const ctx = c.getContext('2d')
+      if (!ctx) return
+      ctx.imageSmoothingQuality = 'high'
+      ctx.scale(c.width / w, c.height / h)
+      if (!paint.drawPainted(ctx)) { c.width = c.height = 0; return }
+      const colors = paintSpecs.filter((x) => x.hex && !x.hidden).map((x) => x.hex as string)
+      c.toBlob((blob) => {
+        c.width = c.height = 0
+        if (blob) void db.projects.update(photo.projectId, { cover: blob, coverColors: colors, coverPhotoId: photo.id })
+      }, 'image/jpeg', 0.82)
+    }, 1500)
+    return () => clearTimeout(t)
+  }, [paint, afterVersion, editVersion, paintedNow, assigning, lightIndex, paintSpecs, photo.projectId, photo.id, paintLoaded])
   useEffect(() => { paint?.setActive(panel === 'paint' || assigning ? activeId : null) }, [paint, panel, activeId, assigning])
   useEffect(() => {
     if (!paint) return
@@ -710,28 +753,9 @@ function PhotoWorkspace({ photo, onDeleted, railOpen, onRail, panelFolded, onPan
           </button>
         </div>
         <div className="toolgroup">
-          {wbApplied && !wbOpen && (
-            <label className="switch">
-              <input
-                type="checkbox"
-                checked={wb.enabled}
-                onChange={(e) => repo.setWhiteBalance(photo.id, { ...wb, enabled: e.target.checked })}
-              />
-              <span>Color correction</span>
-            </label>
-          )}
-          {!wbOpen && (
-            <button type="button" className="btn" title="White balance" onClick={() => { setWbMessage(null); openPanel(null); setWbOpen(true) }}>
-              <IconDrop /> <span className="narrow-hide">White balance</span>
-            </button>
-          )}
           <button type="button" className={panel === 'paint' ? 'btn btn-primary' : 'btn'} aria-pressed={panel === 'paint'}
             onClick={() => openPanel(panel === 'paint' && !panelFolded ? null : 'paint')}>
             <IconRoller /> Paint
-          </button>
-          <button type="button" className={panel === 'cleanup' ? 'btn btn-primary' : 'btn'} aria-pressed={panel === 'cleanup'}
-            onClick={() => openPanel(panel === 'cleanup' && !panelFolded ? null : 'cleanup')}>
-            <IconBroom /> Clean up
           </button>
           <button type="button" className={panel === 'ideas' ? 'btn btn-primary' : 'btn'} aria-pressed={panel === 'ideas'}
             onClick={() => openPanel(panel === 'ideas' && !panelFolded ? null : 'ideas')}>
@@ -745,7 +769,13 @@ function PhotoWorkspace({ photo, onDeleted, railOpen, onRail, panelFolded, onPan
             onClick={() => openPanel(panel === 'colors' && !assigning && !panelFolded ? null : 'colors')}>
             <IconSwatches /> Colors
           </button>
-          <button type="button" className="icon-btn" aria-label="Delete photo" onClick={() => setConfirmDelete(true)}><IconTrash /></button>
+          <PhotoMenu
+            active={panel === 'cleanup' ? 'Clean up' : wbOpen ? 'White balance' : null}
+            correction={wbApplied && !wbOpen ? { enabled: wb.enabled, onToggle: (on) => void repo.setWhiteBalance(photo.id, { ...wb, enabled: on }) } : null}
+            onWhiteBalance={() => { setWbMessage(null); openPanel(null); setWbOpen(true) }}
+            onCleanup={() => openPanel('cleanup')}
+            onDelete={() => setConfirmDelete(true)}
+          />
         </div>
       </div>
 
@@ -790,6 +820,27 @@ function PhotoWorkspace({ photo, onDeleted, railOpen, onRail, panelFolded, onPan
         {gestureHint && <div className="stage-hint" role="status">{gestureHint}</div>}
         {ideasRepicking && <div className="stage-hint" role="status">{TAP} the photo to pick the color again</div>}
         {surpriseHint && !gestureHint && <div className="stage-hint surprise-hint" role="status">{surpriseHint}</div>}
+        {image && !wbOpen && !cleaning && (
+          <GettingStarted
+            projectId={photo.projectId}
+            ready={!!paint?.isLoaded && surfaces.length > 0}
+            hasColor={surfaces.some((x) => x.colorCode)}
+            hasPaint={hasPaint}
+            compared={compared}
+            onChooseColor={() => {
+              openPanel('paint')
+              const walls = surfaces.find((x) => x.kind === 'walls')
+              if (walls) setActiveId(walls.id)
+            }}
+            onMark={() => {
+              openPanel('paint')
+              const target = surfaces.find((x) => x.colorCode && x.kind === 'walls') ?? surfaces.find((x) => x.colorCode)
+              if (target) setActiveId(target.id)
+              setTool('select')
+            }}
+            onCompare={() => setCompare(true)}
+          />
+        )}
         <button type="button" className="fold-tab fold-rail" aria-expanded={railOpen}
           aria-label={railOpen ? 'Hide the photo list' : 'Show the photo list'} title={railOpen ? 'Hide photos (F hides both sides)' : 'Show photos'}
           onClick={() => onRail(!railOpen)}>
@@ -865,21 +916,26 @@ function PhotoWorkspace({ photo, onDeleted, railOpen, onRail, panelFolded, onPan
           )}
           {image && !wbOpen && !cleaning && (
             <div className="stage-controls">
-              {harmony.surpriseStep.count > 1 && (
-                <button type="button" className="stage-btn surprise-back" disabled={harmony.surpriseStep.index <= 0}
-                  aria-label="Back to the previous surprise" title="Previous surprise" onClick={() => stepSurprise(-1)}>
-                  <IconBack width={18} height={18} /> Back
+              {/* Surprise me lives in Ideas; while that panel is folded away its controls sit here. */}
+              {panel === 'ideas' && panelFolded && (
+                <>
+                {harmony.surpriseStep.count > 1 && (
+                  <button type="button" className="stage-btn surprise-back" disabled={harmony.surpriseStep.index <= 0}
+                    aria-label="Back to the previous surprise" title="Previous surprise" onClick={() => stepSurprise(-1)}>
+                    <IconBack width={18} height={18} /> Back
+                  </button>
+                )}
+                <button type="button" className="stage-btn surprise-stage-btn" disabled={!catalog} onClick={surpriseMe}
+                  title="Try a new palette chosen to suit your room">
+                  <IconDice width={18} height={18} /> Surprise me
                 </button>
-              )}
-              <button type="button" className="stage-btn surprise-stage-btn" disabled={!catalog} onClick={surpriseMe}
-                title="Try a new palette chosen to suit your room">
-                <IconDice width={18} height={18} /> Surprise me
-              </button>
-              {harmony.surprise && harmony.appliedId === harmony.surprise.id && (
-                <button type="button" className="stage-btn" disabled={roomSaved} onClick={() => harmony.surprise && savePalette(harmony.surprise)}
-                  title="Keep this palette in Schemes">
-                  <IconBookmark width={18} height={18} /> {roomSaved ? 'Saved' : 'Save'}
-                </button>
+                {harmony.surprise && harmony.appliedId === harmony.surprise.id && (
+                  <button type="button" className="stage-btn" disabled={roomSaved} onClick={() => harmony.surprise && savePalette(harmony.surprise)}
+                    title="Keep this palette in Schemes">
+                    <IconBookmark width={18} height={18} /> {roomSaved ? 'Saved' : 'Save'}
+                  </button>
+                )}
+                </>
               )}
               <LightingControl index={lightIndex} onIndex={setLightIndex} />
               {hasPaint && <CompareButtons compare={compare} onCompare={setCompare} onHold={setHoldBefore} />}

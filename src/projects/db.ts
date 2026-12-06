@@ -18,6 +18,11 @@ export interface Project {
   name: string
   createdAt: number
   updatedAt: number
+  /** Small painted picture for the rooms screen, and the colours on it. */
+  cover?: Blob
+  coverColors?: string[]
+  /** The photo the cover was made from. */
+  coverPhotoId?: string
 }
 
 export type WhiteBalance =

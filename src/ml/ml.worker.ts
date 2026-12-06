@@ -62,7 +62,6 @@ const OUTLINE_GRID = 20
 
 type SegModel = Awaited<ReturnType<typeof SegformerForSemanticSegmentation.from_pretrained>>
 let segModel: Promise<{ model: SegModel; device: MlDevice }> | null = null
-let segIdle: ReturnType<typeof setTimeout> | undefined
 
 function loadSegment() {
   segModel ??= (async () => {
@@ -103,7 +102,6 @@ function pixelValues(rgba: Uint8ClampedArray, w: number, h: number): Tensor {
 }
 
 async function runSegment(req: Extract<MlRequest, { type: 'segment' }>) {
-  clearTimeout(segIdle)
   step('Naming what’s in the photo')
   let loaded = await loadSegment()
   let out: { logits: Tensor }

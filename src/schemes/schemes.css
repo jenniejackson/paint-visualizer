@@ -35,6 +35,10 @@
 .scheme-swatch-text { display: grid; min-width: 0; line-height: 1.25; }
 .scheme-swatch-surface { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .scheme-swatch-name { font-size: 0.875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* In the Schemes panel the colours are the point: paint-card swatches above their names. */
+.scheme-swatches { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; }
+.scheme-swatches li { flex-direction: column; align-items: stretch; gap: 6px; }
+.scheme-swatches .scheme-swatch { width: 100%; height: 48px; border-radius: 6px; }
 
 /* Editing a saved scheme: one row per surface, colour from the palette and sheen. */
 .scheme-edit { display: grid; gap: 8px; }
@@ -161,7 +165,7 @@
 .field .input { color: var(--text); width: 100%; }
 .field.room-type { grid-column: span 2; }
 .room-more { display: grid; gap: 10px; }
-.room-more summary, .shop-math summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; color: var(--accent); font-weight: 600; }
+.room-more summary, .shop-math summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; color: var(--accent-fg); font-weight: 600; }
 .room-more[open] { padding-bottom: 6px; }
 .room-more > * + * { margin-top: 8px; }
 

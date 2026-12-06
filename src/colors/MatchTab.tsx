@@ -68,8 +68,8 @@ export function MatchTab({ catalog, photoPick, adjust, onAdjust, hex, onHex, pic
         <div className="match-from-photo">
           <p className="match-from-photo-head">{photoPick.label ? `${photoPick.label} color from your photo` : 'Color from your photo'}</p>
           <div className="match-from-photo-pair">
-            <span><span className="pick-chip" style={{ background: photoPick.raw }} aria-hidden="true" />As photographed <span className="muted">{photoPick.raw.toUpperCase()}</span></span>
-            <span><span className="pick-chip" style={{ background: photoPick.adjusted }} aria-hidden="true" />Corrected <span className="muted">{photoPick.adjusted.toUpperCase()}</span></span>
+            <span><span className="photo-pick-swatch" style={{ background: photoPick.raw }} aria-hidden="true" />As photographed <span className="muted">{photoPick.raw.toUpperCase()}</span></span>
+            <span><span className="photo-pick-swatch" style={{ background: photoPick.adjusted }} aria-hidden="true" />Corrected <span className="muted">{photoPick.adjusted.toUpperCase()}</span></span>
           </div>
           <label className="switch">
             <input type="checkbox" checked={adjust} onChange={(e) => onAdjust(e.target.checked)} />

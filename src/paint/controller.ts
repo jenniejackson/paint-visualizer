@@ -72,6 +72,8 @@ export class PaintController {
 
   /** Rendered photo (see class comment). Null until the first render. */
   after: HTMLCanvasElement | null = null
+  /** Goes up each time `after` is redrawn. */
+  afterVersion = 0
   private afterKey = ''
   private aboveCanvas: HTMLCanvasElement | null = null
   private aboveKey = ''
@@ -371,6 +373,7 @@ export class PaintController {
 
   /** An edit is finished: re-render, save soon. */
   private committed(id: string) {
+    this.editVersion++
     this.areaCache.delete(id)
     this.versions.set(id, (this.versions.get(id) ?? 0) + 1)
     void this.client.setMask(id, this.maskFor(id).data)
@@ -481,6 +484,7 @@ export class PaintController {
         this.after ??= makeCanvas(this.width, this.height)
         put(this.after, px)
         this.afterKey = afterKey
+        this.afterVersion++
       }))
     }
     if (!above.length) {
@@ -552,6 +556,25 @@ export class PaintController {
   private rebuildMaskCanvas() {
     if (this.maskCanvas) ctx2d(this.maskCanvas).clearRect(0, 0, this.width, this.height)
     this.refreshCanvases({ x0: 0, y0: 0, x1: this.width, y1: this.height })
+  }
+
+  /** Bumped by every finished edit (for callers that keep a copy of the painted look). */
+  editVersion = 0
+
+  /**
+   * Draw the painted room as it looks when finished (no area tint), including
+   * the surface being edited. False when the paint isn't fully drawn yet.
+   */
+  drawPainted(ctx: CanvasRenderingContext2D): boolean {
+    if (!this.after) return false
+    ctx.drawImage(this.after, 0, 0)
+    const active = this.surfaces.find((s) => s.id === this.activeId)
+    if (active && active.hex && !active.hidden) {
+      if (!this.layerReady || !this.liveCanvas) return false
+      ctx.drawImage(this.liveCanvas, 0, 0)
+      if (this.aboveCanvas) ctx.drawImage(this.aboveCanvas, 0, 0)
+    }
+    return true
   }
 
   /** Draw the surface being edited, in image coordinates (called by the viewer). */
