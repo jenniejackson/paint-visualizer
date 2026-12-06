@@ -107,7 +107,12 @@ in **Found in this photo**, each area tinted on the photo. Pick what each one is
   - only paint-like areas are kept: the model often calls shower tile, glass doors, vanities and
     mirrors "wall", so patterned areas (grout lines, wood grain) and small off-color patches are
     dropped;
-  - anything the model isn't sure about is left out rather than guessed. Fill gaps with **Select**.
+  - walls and ceiling are then grown back out pixel by pixel over anything smooth and their color,
+    so they reach the photo's real (straight) edges and fill patches the model wasn't sure about;
+  - the wall and ceiling seen in a mirror are included, so reflections show the new paint (a band
+    along the mirror's edge is skipped, since that's usually the frame);
+  - anything else the model isn't sure about is left out rather than guessed. Fill gaps with
+    **Select**.
 - **Trim:** ADE20K has no "trim" class, so it's found from where trim usually is and how it looks:
   thin bands where walls meet the floor (baseboards), doors and windows (casings) and the ceiling
   (crown), keeping pixels that differ in color from both sides and match the most common such

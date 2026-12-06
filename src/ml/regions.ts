@@ -6,9 +6,10 @@
 /**
  * Bumped when detection improves; unused suggestions from an older version
  * are re-detected automatically. 2: edge-aware smoothing, straight edges,
- * tile/glass/wood excluded.
+ * tile/glass/wood excluded. 3: pixel-accurate edges, fuller ceiling, walls
+ * seen in mirrors.
  */
-export const DETECTION_VERSION = 2
+export const DETECTION_VERSION = 3
 
 export type RegionKind = 'walls' | 'ceiling' | 'door' | 'trim' | 'floor' | 'window' | 'cabinets'
 

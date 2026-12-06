@@ -5,6 +5,9 @@
  *    (walls, ceiling, doors, floor, windows, cabinets, everything else).
  * 2. Upsample and snap to the photo's edges with a guided filter, so a wall
  *    stops at the door frame instead of in a blocky 16-pixel staircase.
+ *    Then keep only smooth, paint-coloured parts of walls and ceiling, and
+ *    grow them back out pixel by pixel to the photo's real edges (`regrow`),
+ *    and add the wall and ceiling seen in mirrors (`addReflections`).
  * 3. Look for trim (which ADE20K has no class for) in thin bands where walls
  *    meet the floor, doors, windows and ceiling: see `detectTrim`.
  * 4. Produce one full-resolution mask per region, with soft one-pixel edges.
@@ -82,11 +85,12 @@ export function analyze(input: AnalyzeInput): AnalyzeResult {
   // 1. Group probabilities, upsampled to medium size (still blurry: the model sees 1/4 resolution).
   const low = groupProbabilities(logits, numClasses, lw * lh)
   const up = low.map((p) => resizeFloat(p, lw, lh, mw, mh))
+  const mirror = resizeFloat(classProbability(logits, numClasses, lw * lh, MIRROR_CLASS), lw, lh, mw, mh)
 
   // 2. Snap to the photo: spread each guess within its region but not across
   //    edges in the photo, so borders land on real edges.
   const probs: Float32Array[] = up
-  domainTransform([L, A, B], probs, mw, mh, Math.max(mw, mh) / 25, 8)
+  domainTransform([L, A, B], [...probs, mirror], mw, mh, Math.max(mw, mh) / 25, 8)
   for (let i = 0; i < nMid; i++) {
     let best = 0
     for (const p of probs) if (p[i] > best) best = p[i]
@@ -106,6 +110,15 @@ export function analyze(input: AnalyzeInput): AnalyzeResult {
   const edges = boxMean(edgeDensity(L, mw, mh), mw, mh, spStep * 2)
   for (const g of [G.walls, G.ceiling, G.door]) keepPaintable(labels, probs, sp, L, A, B, edges, g)
   dropSmallComponents(labels, probs, mw, mh, [G.walls, G.ceiling], 0.002, true)
+  // keepPaintable works patch by patch, which leaves a staircase along tile and gaps where the
+  // model was unsure: grow walls and ceiling back out, pixel by pixel, over anything that is
+  // smooth and their colour, so they stop exactly at the photo's (straight) edges.
+  const fine = boxMean(edgeDensity(L, mw, mh), mw, mh, 2)
+  const colours = [G.walls, G.ceiling].map((g) => paintColours(labels, L, A, B, g))
+  regrow(labels, probs, L, A, B, mw, mh, fine, [G.walls, G.ceiling], colours, Math.round(Math.max(mw, mh) * 0.15))
+  // Mirrors show the room behind you: paint the wall (and ceiling) you see in them too.
+  addReflections(labels, probs, mirror, L, A, B, mw, mh, fine, [G.walls, G.ceiling], colours)
+  majority(labels, probs, mw, mh, 2)
 
   // 3. Trim.
   const trimFound = detectTrim(labels, mid, mw, mh, sp, edges)
@@ -141,6 +154,137 @@ export function analyze(input: AnalyzeInput): AnalyzeResult {
     ? (regions.some((r) => r.kind === 'trim') ? { found: true, hex: trimFound.hex } : { found: false, reason: 'too-little' })
     : trimFound
   return { regions, trim }
+}
+
+/** ADE20K's "mirror". */
+const MIRROR_CLASS = 27
+
+/** Softmax probability of one class. Returns an lw × lh map. */
+export function classProbability(logits: Float32Array, numClasses: number, n: number, cls: number): Float32Array {
+  const out = new Float32Array(n)
+  if (cls >= numClasses) return out
+  for (let i = 0; i < n; i++) {
+    let max = -Infinity
+    for (let c = 0; c < numClasses; c++) if (logits[c * n + i] > max) max = logits[c * n + i]
+    let sum = 0
+    for (let c = 0; c < numClasses; c++) sum += Math.exp(logits[c * n + i] - max)
+    out[i] = Math.exp(logits[cls * n + i] - max) / sum
+  }
+  return out
+}
+
+const setLabel = (labels: Uint8Array, probs: Float32Array[], i: number, g: number) => {
+  labels[i] = g
+  for (let q = 0; q < probs.length; q++) probs[q][i] = q === g ? 1 : 0
+}
+
+/** Colour distance with lightness counted half (shading and reflections change lightness more than hue). */
+const paintDist = (L: Float32Array, A: Float32Array, B: Float32Array, i: number, c: Lab3) =>
+  Math.hypot((L[i] - c[0]) / 2, A[i] - c[1], B[i] - c[2])
+
+/** The main colours of a region (k-means; clusters with at least 10% of it). */
+export function paintColours(labels: Uint8Array, L: Float32Array, A: Float32Array, B: Float32Array, g: number): Lab3[] {
+  let count = 0
+  for (let i = 0; i < labels.length; i++) if (labels[i] === g) count++
+  if (count < 50) return []
+  const step = Math.max(1, Math.floor(count / 20000))
+  const pts: Lab3[] = []
+  for (let i = 0, k = 0; i < labels.length; i++) if (labels[i] === g && k++ % step === 0) pts.push([L[i], A[i], B[i]])
+  const cl = kmeans(pts, Math.min(3, pts.length))
+  return cl.filter((c) => c.n >= pts.length * 0.1).map((c) => c.c)
+}
+
+/** Below this share of edge pixels in a 5 × 5 window a pixel counts as smooth (painted), not a grout line or wood grain. */
+const SMOOTH = 0.15
+/** How close (lightness counted half) a pixel must be to one of a region's paint colours to join it. */
+const PAINT_TOL = 9
+
+/**
+ * Grows the listed regions into neighbouring unclaimed pixels that are smooth,
+ * close to one of the region's colours, and close to the neighbour they're
+ * reached from (so growth stops at real edges, which keeps straight edges
+ * straight). Regions grow at the same time, so where two meet they split the
+ * gap fairly. Growth reaches at most `maxDist` pixels.
+ */
+export function regrow(labels: Uint8Array, probs: Float32Array[], L: Float32Array, A: Float32Array, B: Float32Array, w: number, h: number,
+  fine: Float32Array, groups: number[], colours: Lab3[][], maxDist: number) {
+  const n = w * h
+  const dist = new Uint16Array(n)
+  const queue = new Int32Array(n)
+  let head = 0, tail = 0
+  const gi = new Int8Array(8).fill(-1)
+  groups.forEach((g, k) => { if (colours[k].length) gi[g] = k })
+  for (let i = 0; i < n; i++) if (gi[labels[i]] >= 0) queue[tail++] = i
+  // Close to one of region k's colours, and closer to it than to any other region's (white walls under a white ceiling).
+  const near = (i: number, k: number) => {
+    let best = -1, bd = PAINT_TOL
+    colours.forEach((cs, q) => { for (const c of cs) { const d = paintDist(L, A, B, i, c); if (d < bd) { bd = d; best = q } } })
+    return best === k
+  }
+  const step = (i: number, j: number) => Math.abs(L[i] - L[j]) + Math.abs(A[i] - A[j]) + Math.abs(B[i] - B[j]) < 5
+  while (head < tail) {
+    const i = queue[head++]
+    const k = gi[labels[i]]
+    if (k < 0 || dist[i] >= maxDist) continue
+    const x = i % w
+    const nb0 = x > 0 ? i - 1 : -1, nb1 = x < w - 1 ? i + 1 : -1, nb2 = i >= w ? i - w : -1, nb3 = i < n - w ? i + w : -1
+    for (const j of [nb0, nb1, nb2, nb3]) {
+      if (j < 0 || labels[j] !== G.other) continue
+      // Smooth and the region's colour; the last pixel or two before an edge only need the colour.
+      const smooth = fine[j] < SMOOTH || dist[i] < 2
+      if (!smooth || !step(i, j) || !near(j, k)) continue
+      setLabel(labels, probs, j, groups[k])
+      dist[j] = dist[i] + 1
+      queue[tail++] = j
+    }
+  }
+}
+
+/**
+ * Inside mirrors (ADE20K's class 27), pixels that are smooth and the colour of
+ * the walls or ceiling are their reflection, and are added to that region. A
+ * band along the mirror's edge is skipped: that's usually its frame.
+ */
+export function addReflections(labels: Uint8Array, probs: Float32Array[], mirror: Float32Array, L: Float32Array, A: Float32Array, B: Float32Array,
+  w: number, h: number, fine: Float32Array, groups: number[], colours: Lab3[][]) {
+  const n = w * h
+  const inMirror = new Uint8Array(n)
+  components(w, h, (i) => mirror[i] > 0.35 && (labels[i] === G.other || groups.includes(labels[i])), (pix, cnt) => {
+    if (cnt >= n * 0.003) for (let k = 0; k < cnt; k++) inMirror[pix[k]] = 1
+  })
+  const outside = new Uint8Array(n)
+  for (let i = 0; i < n; i++) outside[i] = inMirror[i] ? 0 : 1
+  const fromEdge = distanceFrom(outside, w, h)
+  const band = Math.max(3, Math.max(w, h) * 0.012)
+  const found = new Int8Array(n).fill(-1)
+  for (let i = 0; i < n; i++) {
+    if (!inMirror[i] || fromEdge[i] <= band || fine[i] >= SMOOTH) continue
+    let best = -1, bd = PAINT_TOL * 1.3 // reflections are a little less true to colour
+    groups.forEach((g, k) => { for (const c of colours[k]) { const d = paintDist(L, A, B, i, c); if (d < bd) { bd = d; best = g } } })
+    found[i] = best
+  }
+  // Keep runs of reflection, not specks of a matching colour in a busy reflection.
+  for (const g of groups) {
+    components(w, h, (i) => found[i] === g, (pix, cnt) => {
+      if (cnt < n * 0.0008) return
+      for (let k = 0; k < cnt; k++) setLabel(labels, probs, pix[k], g)
+    })
+  }
+}
+
+/** Each pixel takes the most common label within `r` pixels when that label has a clear majority: removes ragged single-pixel edges. */
+export function majority(labels: Uint8Array, probs: Float32Array[], w: number, h: number, r: number) {
+  const n = w * h
+  const groups = new Set<number>()
+  for (let i = 0; i < n; i++) groups.add(labels[i])
+  const best = new Float32Array(n), bestG = new Uint8Array(labels)
+  const ind = new Float32Array(n)
+  for (const g of groups) {
+    for (let i = 0; i < n; i++) ind[i] = labels[i] === g ? 1 : 0
+    const m = boxMean(ind, w, h, r)
+    for (let i = 0; i < n; i++) if (m[i] > best[i]) { best[i] = m[i]; bestG[i] = g }
+  }
+  for (let i = 0; i < n; i++) if (bestG[i] !== labels[i] && best[i] > 0.6) setLabel(labels, probs, i, bestG[i])
 }
 
 function argmax(probs: Float32Array[], n: number): Uint8Array {
@@ -557,6 +701,18 @@ export function detectTrim(labels: Uint8Array, rgba: ArrayLike<number>, w: numbe
   const refs = zones.map((z) => medianLab(L, A, B, n, (i) => labels[i] === z.pair && z.dist[i] > z.width * 1.5)
     ?? medianLab(L, A, B, n, (i) => labels[i] === z.pair))
 
+  // Baseboards run along the bottom of a wall: for the floor band, unsure pixels only count with
+  // wall straight above and floor straight below (not, say, the foot of a cabinet beside the wall).
+  const floorBand = zones.find((z) => z.pair === G.floor)
+  const wallAbove = new Float32Array(n).fill(Infinity), floorBelow = new Float32Array(n).fill(Infinity)
+  if (floorBand) {
+    for (let x = 0; x < w; x++) {
+      let last = -Infinity
+      for (let y = 0; y < h; y++) { const i = y * w + x; if (labels[i] === G.walls) last = y; wallAbove[i] = y - last }
+      last = Infinity
+      for (let y = h - 1; y >= 0; y--) { const i = y * w + x; if (labels[i] === G.floor) last = y; floorBelow[i] = last - y }
+    }
+  }
   // Candidates: in a band, on the wall or its neighbour, and unlike both.
   const cand = new Uint8Array(n)
   let candCount = 0
@@ -567,6 +723,7 @@ export function detectTrim(labels: Uint8Array, rgba: ArrayLike<number>, w: numbe
       if (z.dist[i] > z.width || (l !== G.walls && l !== z.pair && l !== G.other)) continue
       // Unsure pixels only count when they sit between the wall and its neighbour.
       if (l === G.other && (z.dWall[i] > z.width || z.dPair[i] > z.width)) continue
+      if (l === G.other && z.pair === G.floor && (wallAbove[i] > z.width || floorBelow[i] > z.width)) continue
       if (edges && edges[i] > MAX_PAINT_EDGES * 2.5) continue // trim is painted: not tile or wood grain
       if (dE(L, A, B, i, wallRef) < z.minDiff) continue
       const ref = refs[zi]
