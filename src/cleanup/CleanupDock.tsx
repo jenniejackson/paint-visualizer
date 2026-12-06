@@ -1,9 +1,9 @@
 /**
- * Floating tool bar over the photo while cleaning up: mark clutter by tapping
- * it (Segment Anything) or brushing over it, then Remove.
+ * Tool bar while cleaning up: mark clutter by tapping it (Segment Anything)
+ * and touch up the outline with the brush and eraser, then Remove.
  */
 import type { CSSProperties } from 'react'
-import { IconBrush, IconEraser, IconHand, IconWand } from '../ui/icons'
+import { IconBrush, IconEraser, IconHand, IconRedo, IconUndo, IconWand } from '../ui/icons'
 import { MAX_BRUSH, MIN_BRUSH } from '../paint/ToolDock'
 
 export type CleanupTool = 'select' | 'brush' | 'erase' | 'move'
@@ -28,6 +28,10 @@ interface Props {
   selectStatus: string | null
   hasMarks: boolean
   removing: boolean
+  canUndo: boolean
+  canRedo: boolean
+  onUndo: () => void
+  onRedo: () => void
   onKeep: () => void
   onClear: () => void
   onRemove: () => void
@@ -35,10 +39,10 @@ interface Props {
 
 export function CleanupDock(p: Props) {
   const note = p.tool === 'select'
-    ? p.selectStatus ?? (p.points ? 'Tap Exclude, then tap any part that shouldn’t go' : 'Tap a thing to outline it')
+    ? p.selectStatus ?? (p.points ? 'Touch up the outline with Brush or Eraser' : 'Tap a thing to outline it')
     : p.tool === 'move' ? 'Drag to move, pinch to zoom'
     : p.tool === 'erase' ? 'Brush over marks to take them back'
-    : 'Brush over clutter and its shadow'
+    : 'Brush to add to the marks, e.g. a shadow'
   return (
     <div className="tool-dock cleanup-dock" role="toolbar" aria-label="Clean up">
       <div className="dock-row">
@@ -49,6 +53,10 @@ export function CleanupDock(p: Props) {
               <span>{label}</span>
             </button>
           ))}
+        </div>
+        <div className="dock-history" role="group" aria-label="Marking history">
+          <button type="button" className="dock-btn icon" aria-label="Undo marking" title="Undo marking (⌘Z)" disabled={!p.canUndo || p.removing} onClick={p.onUndo}><IconUndo /></button>
+          <button type="button" className="dock-btn icon" aria-label="Redo marking" title="Redo marking (⇧⌘Z)" disabled={!p.canRedo || p.removing} onClick={p.onRedo}><IconRedo /></button>
         </div>
         <button type="button" className="btn btn-primary dock-remove" disabled={!p.hasMarks || p.removing} onClick={p.onRemove}>
           {p.removing ? 'Removing…' : 'Remove'}

@@ -285,6 +285,11 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
   useEffect(() => { if (panel !== 'cleanup') releaseCleanup() }, [panel])
   useEffect(() => { if (!cleaning) setHoldOriginal(false) }, [cleaning])
   useEffect(() => { viewer.current?.redraw() }, [cleanup.version])
+  // Leaving Tap keeps its outline as marks, so the brush can add to it and the eraser trim it.
+  const switchCleanupTool = (t: CleanupTool) => {
+    if (t !== 'select' && cleanup.keepSelection()) { clearSelection(); setSelectInclude(true) }
+    setCleanupTool(t)
+  }
   useEffect(() => { viewer.current?.redraw() }, [suggestOverlay, selectOverlay, select.points])
   const selectStatusText = select.state === 'preparing'
     ? (downloadText(selectStatus) ? `Downloading Select, ${downloadText(selectStatus)} (first time only)` : 'Getting the photo ready…')
@@ -440,11 +445,17 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       setGestureHint(next === 'erase' ? 'Eraser' : 'Brush')
     }
   }, [cleanBrushing, cleanupTool, tool])
+  const { undoMark, redoMark, canUndoMark, canRedoMark } = cleanup
   const multiTap = useCallback((fingers: number) => {
+    if (cleaning) {
+      if (fingers === 2) { if (canUndoMark) { undoMark(); setGestureHint('Undo') } }
+      else if (canRedoMark) { redoMark(); setGestureHint('Redo') }
+      return
+    }
     if (!paint) return
     if (fingers === 2) { if (paint.canUndo) { paint.undo(); setGestureHint('Undo') } }
     else if (paint.canRedo) { paint.redo(); setGestureHint('Redo') }
-  }, [paint])
+  }, [paint, cleaning, undoMark, redoMark, canUndoMark, canRedoMark])
 
   const onHover = useCallback((p: Point | null, scale: number) => {
     hover.current = p ? { p, scale } : null
@@ -522,6 +533,8 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
   // Keyboard shortcuts (desktop).
   const panelRef = useRef(panel)
   panelRef.current = panel
+  const cleanupRef = useRef(cleanup)
+  cleanupRef.current = cleanup
   const hasPaint = !!paint?.hasPaint
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -531,6 +544,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       // Undo for removals is in the Clean up panel; don't undo painting unseen.
       if (panelRef.current === 'cleanup') {
         if (e.key === 'Escape' && select.points.length) { e.preventDefault(); clearSelection() }
+        else if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) cleanupRef.current.redoMark(); else cleanupRef.current.undoMark() }
         return
       }
       if (mod && k === 'z' && paint) {
@@ -631,7 +645,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           onTap={sampling || shaping || selectingTool || cleanSelecting || fixing ? onTap : undefined}
           pointerTool={pointerTool}
           onDoubleTap={brushing ? toggleEraser : undefined}
-          onMultiTap={editing ? multiTap : undefined}
+          onMultiTap={editing || cleaning ? multiTap : undefined}
           onHover={brushing ? onHover : undefined}
           beforeSource={before}
           split={compare && !showBefore && hasPaint ? split : null}
@@ -667,7 +681,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           {cleaning && (
             <CleanupDock
               tool={cleanupTool}
-              onTool={setCleanupTool}
+              onTool={switchCleanupTool}
               size={brush}
               onSize={setBrush}
               include={selectInclude}
@@ -676,6 +690,10 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
               selectStatus={cleanSelecting ? selectStatusText : null}
               hasMarks={cleanup.hasMarks}
               removing={cleanup.removing}
+              canUndo={cleanup.canUndoMark}
+              canRedo={cleanup.canRedoMark}
+              onUndo={cleanup.undoMark}
+              onRedo={cleanup.redoMark}
               onKeep={() => { cleanup.keepSelection(); clearSelection(); setSelectInclude(true) }}
               onClear={() => { cleanup.clearMarks(); clearSelection(); setSelectInclude(true) }}
               onRemove={() => void cleanup.remove()}
