@@ -9,7 +9,7 @@ import type { Point } from '../viewer/transform'
 import { gainsFromSample, grayWorldGains } from '../color/whiteBalance'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { PhotoTip } from '../ui/PhotoTip'
-import { IconBack, IconDrop, IconFit, IconMinus, IconPlus, IconRoller, IconSwatches, IconTrash } from '../ui/icons'
+import { IconBack, IconBroom, IconDrop, IconFit, IconMinus, IconPlus, IconRoller, IconSwatches, IconTrash } from '../ui/icons'
 import { ColorPanel, type ColorTab } from '../colors/ColorPanel'
 import { sampleAverage } from '../color/sample'
 import { rgbToHex } from '../color/lab'
@@ -35,6 +35,10 @@ import { useTapSelect } from '../ml/useTapSelect'
 import { pieceAt, pieceKind, pieceMask } from '../ml/relabel'
 import { downloadText, useModelStatus } from '../ml/useModelStatus'
 import { drawMaskOverlay } from '../ui/maskOverlay'
+import { CleanupPanel } from '../cleanup/CleanupPanel'
+import { CleanupDock, type CleanupTool } from '../cleanup/CleanupDock'
+import { useCleanup } from '../cleanup/useCleanup'
+import { releaseCleanup } from '../cleanup/client'
 
 export function ProjectScreen({ projectId, photoId }: { projectId: string; photoId?: string }) {
   const project = useLiveQuery(() => db.projects.get(projectId), [projectId], null)
@@ -115,11 +119,11 @@ function PhotoThumb({ photo, active, onSelect }: { photo: Photo; active: boolean
   )
 }
 
-type PanelKind = 'colors' | 'paint' | 'detect' | null
+type PanelKind = 'colors' | 'paint' | 'detect' | 'cleanup' | null
 
 /** Panel and tool state that carries over when switching photos in a room. */
-let workspaceUi: { panel: PanelKind; tab: ColorTab; hex: string; tool: Tool; brush: number; shapeMode: ShapeMode } = {
-  panel: null, tab: 'browse', hex: '', tool: 'select', brush: 40, shapeMode: 'add',
+let workspaceUi: { panel: PanelKind; tab: ColorTab; hex: string; tool: Tool; brush: number; shapeMode: ShapeMode; cleanupTool: CleanupTool } = {
+  panel: null, tab: 'browse', hex: '', tool: 'select', brush: 40, shapeMode: 'add', cleanupTool: 'select',
 }
 /** Tint for the tap-to-select preview. */
 const SELECT_TINT: [number, number, number] = [47, 111, 159]
@@ -139,7 +143,9 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
   // `undefined` while loading; `{ wb: undefined }` once loaded if the step hasn't been done yet.
   const wbRow = useLiveQuery(async () => ({ wb: await repo.getWhiteBalance(photo.id) }), [photo.id])
   const wb = wbRow?.wb
-  const { image, error } = usePhotoImage(photo, wb)
+  // Clutter removed from this photo (`undefined` while loading).
+  const cleanupRow = useLiveQuery(async () => ({ c: (await repo.getCleanup(photo.id)) ?? null }), [photo.id])
+  const { image, error } = usePhotoImage(photo, wb, cleanupRow?.c)
   const viewer = useRef<ViewerHandle>(null)
   const [wbOpenState, setWbOpen] = useState<boolean | null>(null)
   // When the settings first load, open the panel if the step hasn't been done yet.
@@ -177,12 +183,15 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
   const [holdBefore, setHoldBefore] = useState(false)
   const [lightIndex, setLightIndex] = useState(() => roomLight.get(photo.projectId) ?? 0)
   const [pencilHint, setPencilHint] = useState(false)
+  const [cleanupTool, setCleanupTool] = useState<CleanupTool>(workspaceUi.cleanupTool)
+  const [holdOriginal, setHoldOriginal] = useState(false)
   const hover = useRef<{ p: Point; scale: number } | null>(null)
   useEffect(() => {
-    workspaceUi = { panel: panelState, tab: colorTab, hex: matchHex, tool, brush, shapeMode }
-  }, [panelState, colorTab, matchHex, tool, brush, shapeMode])
+    workspaceUi = { panel: panelState, tab: colorTab, hex: matchHex, tool, brush, shapeMode, cleanupTool }
+  }, [panelState, colorTab, matchHex, tool, brush, shapeMode, cleanupTool])
 
   const editing = panel === 'paint' && !!activeId && !!paint
+  const cleaning = panel === 'cleanup' && !!image
   const activeSurface = surfaces.find((s) => s.id === activeId) ?? null
 
   // ----- automatic detection -----
@@ -253,12 +262,13 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
 
   // ----- tap to select -----
   const selectingTool = editing && tool === 'select'
+  const cleanSelecting = cleaning && cleanupTool === 'select'
   const select = useTapSelect({
     key: image ? `${photo.id}:${image.version}` : null,
     source: image?.display ?? null,
     width: image?.base.width ?? 0,
     height: image?.base.height ?? 0,
-    active: selectingTool,
+    active: selectingTool || cleanSelecting,
   })
   const [selectInclude, setSelectInclude] = useState(true)
   const selectStatus = useModelStatus('select')
@@ -267,7 +277,14 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
     [select.mask, image],
   )
   const clearSelection = select.clear
-  useEffect(() => { clearSelection(); setSelectInclude(true) }, [activeId, clearSelection])
+  useEffect(() => { clearSelection(); setSelectInclude(true) }, [activeId, panel, clearSelection])
+
+  // ----- clean up -----
+  const cleanup = useCleanup(photo.id, image, cleaning ? select.mask : null, clearSelection)
+  // The model takes a lot of memory: free it when the clean-up tools close (the file stays cached).
+  useEffect(() => { if (panel !== 'cleanup') releaseCleanup() }, [panel])
+  useEffect(() => { if (!cleaning) setHoldOriginal(false) }, [cleaning])
+  useEffect(() => { viewer.current?.redraw() }, [cleanup.version])
   useEffect(() => { viewer.current?.redraw() }, [suggestOverlay, selectOverlay, select.points])
   const selectStatusText = select.state === 'preparing'
     ? (downloadText(selectStatus) ? `Downloading Select, ${downloadText(selectStatus)} (first time only)` : 'Getting the photo ready…')
@@ -337,7 +354,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
         return
       }
       if (picking) return pickColor(p)
-      if (selectingTool) return addSelectPoint(p, selectInclude)
+      if (selectingTool || cleanSelecting) return addSelectPoint(p, selectInclude)
       if (shaping) {
         const first = shape[0]
         if (first && shape.length >= 3 && Math.hypot(first.x - p.x, first.y - p.y) * scale < 24) return finishShape(shape)
@@ -357,12 +374,30 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       setWbMessage(null)
       void repo.setWhiteBalance(photo.id, { mode: 'sample', gains: res.gains, enabled: true, samplePoint: { x: p.x, y: p.y } })
     },
-    [image, photo.id, picking, pickColor, shaping, shape, finishShape, selectingTool, addSelectPoint, selectInclude, fixing, detection.pieces],
+    [image, photo.id, picking, pickColor, shaping, shape, finishShape, selectingTool, cleanSelecting, addSelectPoint, selectInclude, fixing, detection.pieces],
   )
 
   // Brush and eraser.
-  const brushing = editing && (tool === 'brush' || tool === 'erase')
+  const cleanBrushing = cleaning && (cleanupTool === 'brush' || cleanupTool === 'erase') && !cleanup.removing
+  const brushing = (editing && (tool === 'brush' || tool === 'erase')) || cleanBrushing
+  const { beginStroke: cleanBegin, extendStroke: cleanExtend, endStroke: cleanEnd } = cleanup
   const pointerTool = useMemo<PointerTool | undefined>(() => {
+    if (cleanBrushing) {
+      const radius = (info: { pointerType: string; pressure: number; scale: number }) => pressureRadius(brush / 2, info.pointerType, info.pressure) / info.scale
+      return {
+        accepts(type) {
+          if (type === 'pen') {
+            if (!pencilSeen) { pencilSeen = true; setPencilHint(true) }
+            return true
+          }
+          return !(type === 'touch' && pencilSeen)
+        },
+        down: (p, info) => cleanBegin(p, radius(info), cleanupTool === 'erase'),
+        move: (p, info) => cleanExtend(p, radius(info)),
+        up: () => cleanEnd(),
+        cancel: () => cleanEnd(),
+      }
+    }
     if (!brushing || !paint) return undefined
     const mode = tool === 'erase' ? 'erase' : 'add'
     const radius = (info: { pointerType: string; pressure: number; scale: number }) => pressureRadius(brush / 2, info.pointerType, info.pressure) / info.scale
@@ -379,7 +414,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       up: () => paint.endStroke(),
       cancel: () => paint.cancelStroke(),
     }
-  }, [brushing, paint, tool, brush])
+  }, [brushing, cleanBrushing, cleanupTool, cleanBegin, cleanExtend, cleanEnd, paint, tool, brush])
   useEffect(() => {
     if (!pencilHint) return
     const t = setTimeout(() => setPencilHint(false), 4000)
@@ -425,7 +460,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
         })
       }
-      if (selectingTool) {
+      if (selectingTool || cleanSelecting) {
         for (const pt of select.points) {
           const sp = toScreen(pt)
           ctx.lineWidth = 2
@@ -456,16 +491,23 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       ctx.strokeStyle = '#fff'
       ctx.beginPath(); ctx.arc(s.x, s.y, 9, 0, Math.PI * 2); ctx.stroke()
     },
-    [wbOpen, wb, panel, colorTab, pickPoint, matchHex, shaping, shape, brushing, brush, selectingTool, select.points],
+    [wbOpen, wb, panel, colorTab, pickPoint, matchHex, shaping, shape, brushing, brush, selectingTool, cleanSelecting, select.points],
   )
 
   // Keyboard shortcuts (desktop).
+  const panelRef = useRef(panel)
+  panelRef.current = panel
   const hasPaint = !!paint?.hasPaint
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (isTyping(e.target) || document.querySelector('dialog[open]')) return
       const mod = e.metaKey || e.ctrlKey
       const k = e.key.toLowerCase()
+      // Undo for removals is in the Clean up panel; don't undo painting unseen.
+      if (panelRef.current === 'cleanup') {
+        if (e.key === 'Escape' && select.points.length) { e.preventDefault(); clearSelection() }
+        return
+      }
       if (mod && k === 'z' && paint) {
         e.preventDefault()
         if (e.shiftKey) paint.redo()
@@ -511,7 +553,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
   const showBefore = holdBefore && hasPaint
   const after = paint?.after ?? null
   const before = (lightGains && paint?.before) || image?.display || null
-  const source = image ? (showBefore ? before : after ?? image.display) : null
+  const source = image ? (holdOriginal ? image.originalDisplay : showBefore ? before : after ?? image.display) : null
 
   return (
     <main className="workspace">
@@ -541,6 +583,10 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
             onClick={() => openPanel(panel === 'paint' ? null : 'paint')}>
             <IconRoller /> Paint
           </button>
+          <button type="button" className={panel === 'cleanup' ? 'btn btn-primary' : 'btn'} aria-pressed={panel === 'cleanup'}
+            onClick={() => openPanel(panel === 'cleanup' ? null : 'cleanup')}>
+            <IconBroom /> Clean up
+          </button>
           <button type="button" className={panel === 'colors' && !assigning ? 'btn btn-primary' : 'btn'} aria-pressed={panel === 'colors' && !assigning}
             onClick={() => openPanel(panel === 'colors' && !assigning ? null : 'colors')}>
             <IconSwatches /> Colors
@@ -556,13 +602,14 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           source={source}
           imageSize={image ? { width: image.base.width, height: image.base.height } : null}
           version={(image?.version ?? 0) * 1000 + (after ? 1 : 0)}
-          onTap={sampling || shaping || selectingTool || fixing ? onTap : undefined}
+          onTap={sampling || shaping || selectingTool || cleanSelecting || fixing ? onTap : undefined}
           pointerTool={pointerTool}
           onHover={brushing ? onHover : undefined}
           beforeSource={before}
           split={compare && !showBefore && hasPaint ? split : null}
           drawImageSpace={
-            panel === 'detect' && suggestOverlay && !showBefore ? (ctx) => ctx.drawImage(suggestOverlay, 0, 0)
+            cleaning ? (holdOriginal || !cleanup.overlay ? undefined : (ctx) => { if (cleanup.overlay) ctx.drawImage(cleanup.overlay, 0, 0) })
+            : panel === 'detect' && suggestOverlay && !showBefore ? (ctx) => ctx.drawImage(suggestOverlay, 0, 0)
             : (editing || assigning) && !showBefore ? (ctx) => {
               paint?.drawActive(ctx)
               if (selectingTool && selectOverlay) ctx.drawImage(selectOverlay, 0, 0)
@@ -570,17 +617,35 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
             : undefined
           }
           drawOverlay={drawOverlay}
-          cursor={sampling || shaping || selectingTool ? 'crosshair' : fixing ? 'pointer' : brushing ? 'none' : undefined}
+          cursor={sampling || shaping || selectingTool || cleanSelecting ? 'crosshair' : fixing ? 'pointer' : brushing ? 'none' : undefined}
           label={`Photo: ${photo.name}`}
         />
         {compare && hasPaint && !showBefore && <SplitDivider split={split} onSplit={setSplit} />}
-        {image && !wbOpen && (
+        {image && !wbOpen && !cleaning && (
           <div className="compare-buttons">
             <LightingControl index={lightIndex} onIndex={setLightIndex} />
             {hasPaint && <CompareButtons compare={compare} onCompare={setCompare} onHold={setHoldBefore} />}
           </div>
         )}
         {showBefore && <div className="stage-hint" role="status">Before</div>}
+        {holdOriginal && <div className="stage-hint stage-hint-low" role="status">Original photo</div>}
+        {cleaning && (
+          <CleanupDock
+            tool={cleanupTool}
+            onTool={setCleanupTool}
+            size={brush}
+            onSize={setBrush}
+            include={selectInclude}
+            onInclude={setSelectInclude}
+            points={select.points.length}
+            selectStatus={cleanSelecting ? selectStatusText : null}
+            hasMarks={cleanup.hasMarks}
+            removing={cleanup.removing}
+            onKeep={() => { cleanup.keepSelection(); clearSelection(); setSelectInclude(true) }}
+            onClear={() => { cleanup.clearMarks(); clearSelection(); setSelectInclude(true) }}
+            onRemove={() => void cleanup.remove()}
+          />
+        )}
         {!image && !error && <div className="stage-status" role="status">Loading photo…</div>}
         {error && <div className="stage-status error" role="alert">{error}</div>}
         {paint?.error && <div className="stage-status error" role="alert">{paint.error}</div>}
@@ -667,6 +732,20 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
             running: detection.running,
             onClick: () => (detection.record ? setPanel('detect') : detection.run()),
           }}
+        />
+      )}
+      {panel === 'cleanup' && (
+        <CleanupPanel
+          patches={cleanupRow?.c?.patches ?? []}
+          model={cleanup.model}
+          onModel={cleanup.setModel}
+          removing={cleanup.removing}
+          error={cleanup.error}
+          lastMs={cleanup.lastMs}
+          onUndo={cleanup.undo}
+          onRestore={cleanup.restore}
+          onHoldOriginal={(on) => setHoldOriginal(on && !!image?.removals)}
+          onClose={() => openPanel(null)}
         />
       )}
       {panel === 'detect' && detection.record && (
