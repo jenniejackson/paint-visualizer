@@ -76,7 +76,7 @@ src/
   colors/     the color picker panel (browse, match, saved)
   ml/         in-browser models (Transformers.js in a worker): tap-to-select (detection only on the test page)
   schemes/    saved schemes, compare view, final room view, shopping list and paint estimate, saving images
-  harmony/    color ideas: fixed-element colors, rule-based Behr palettes, Surprise me, works-with-your-room check
+  harmony/    color ideas: fixed-element colors, rule-based Behr palettes, Surprise me, locks, palette check, neutrals, works-with-your-room check
   cleanup/    clutter removal: inpainting model in a worker, crop/blend math, Clean up panel and dock
   workers/    image processing off the main thread
   ui/         theme, icons, shared components
@@ -122,6 +122,14 @@ California Craftsman; see `MOODS`) narrows the walls' lightness, colorfulness an
 of those hues fit. Pictures of furniture, art, rugs or bedding can be chosen, pasted, or loaded from an image link
 (links only work when the other site allows it; otherwise copy and paste the picture). When choosing a color by hand, the color's details show whether it
 works with the room.
+
+Each color in a palette has a star (add it to your favorites, in Colors > Saved) and a lock. Locked colors stay put
+while **Surprise me** and the palette list change the rest; lock the walls to see a fresh door or accent each tap.
+Locks last for the visit. **Check my colors** looks at the colors on the photo now and flags walls that are very dark
+(LRV under 8) or very bright, a trim or ceiling that's too colorful, a white whose undertone fights the walls, and walls
+that clash with the room, each with the closest Behr color that doesn't (**Use it**, then **Undo** if you change your
+mind). **Whites and darks that go with it** lists Behr whites and light neutrals for trim and ceilings, and darks for a
+door, with the walls' undertone (`checkPalette`, `neutralsFor` in `src/harmony/palettes.ts`).
 
 ### Behr colors
 Tap **Colors** in a room to open the picker:

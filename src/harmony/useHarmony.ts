@@ -10,8 +10,10 @@ import { repo } from '../projects/repo'
 import type { PhotoImage } from '../photo/usePhotoImage'
 import { sampleAverage } from '../color/sample'
 import { rgbToHex } from '../color/lab'
-import { buildProfile, checkFit, moodPalette, suggestPalettes, surprisePalette, type MoodId, type Palette, type RoomProfile, type Scheme } from './palettes'
+import { buildProfile, checkFit, checkPalette, hasLocks, neutralsFor, type RoleColors, lockedSuggestions, lockedSurprise, moodPalette, suggestPalettes, surprisePalette, type Locks, type MoodId, type Palette, type PaletteRole, type RoomProfile, type Scheme } from './palettes'
+import type { CatalogColor } from '../catalog/catalog'
 import { colorsInMask } from './sample'
+import { colorOf } from '../paint/surfaceColor'
 import type { CloseUpResult } from './CloseUpDialog'
 
 
@@ -22,6 +24,8 @@ const RECENT = 20
 export interface SurpriseHistory { list: Palette[]; index: number }
 const surpriseHistory = new Map<string, SurpriseHistory>()
 const MAX_HISTORY = 40
+/** Colours locked in each room (this visit): Surprise me and the suggestions keep them. */
+const roomLocks = new Map<string, Locks>()
 /** The mood chosen for Surprise me in each room (this visit). */
 const roomMood = new Map<string, MoodId | null>()
 
@@ -47,7 +51,19 @@ export function useHarmony(opts: {
   const elements = useMemo(() => (all ?? []).filter((e) => !e.hidden), [all])
 
   const profile: RoomProfile = useMemo(() => buildProfile(elements.map((e) => ({ label: e.label, colors: e.colors }))), [elements])
-  const palettes = useMemo(() => (catalog ? suggestPalettes(catalog, profile) : []), [catalog, profile])
+  const [locks, setLocksState] = useState<Locks>(() => roomLocks.get(projectId) ?? {})
+  const toggleLock = useCallback((role: PaletteRole, color: CatalogColor) => {
+    setLocksState((prev) => {
+      const next = { ...prev }
+      if (prev[role]?.code === color.code) delete next[role]
+      else next[role] = color
+      roomLocks.set(projectId, next)
+      return next
+    })
+  }, [projectId])
+  const unlockAll = useCallback(() => { roomLocks.set(projectId, {}); setLocksState({}) }, [projectId])
+  const basePalettes = useMemo(() => (catalog ? suggestPalettes(catalog, profile) : []), [catalog, profile])
+  const palettes = useMemo(() => (catalog ? lockedSuggestions(catalog, profile, locks, basePalettes) : []), [catalog, profile, locks, basePalettes])
   const floorHex = useMemo(() => {
     const floor = elements.find((e) => /floor|rug/i.test(e.label))
     return floor?.colors[0]?.hex
@@ -106,15 +122,18 @@ export function useHarmony(opts: {
     // Also skip whatever is on the walls now.
     const walls = surfacesRef.current.find((s) => s.kind === 'walls')?.colorCode
     const avoid = new Set([...recent.codes, ...(walls ? [walls] : [])])
-    const p = (mood && moodPalette(catalog, profile, mood, Math.random, avoid)) || surprisePalette(catalog, profile, Math.random, avoid, recent.last)
+    const p = hasLocks(locks)
+      ? lockedSurprise(catalog, profile, locks, Math.random, avoid, mood, recent.last)
+      : (mood && moodPalette(catalog, profile, mood, Math.random, avoid)) || surprisePalette(catalog, profile, Math.random, avoid, recent.last)
     if (!p) return null
-    recentSurprises.set(projectId, { codes: [...recent.codes, p.walls.code].slice(-RECENT), last: p.scheme })
+    // With the walls locked it's the door that changes, so remember doors too.
+    recentSurprises.set(projectId, { codes: [...recent.codes, locks.walls ? p.door.code : p.walls.code].slice(-RECENT), last: p.scheme })
     // A new surprise always goes at the end, so going back and then tapping Surprise me loses nothing.
     const list = [...history.list, p].slice(-MAX_HISTORY)
     setHistory({ list, index: list.length - 1 })
     apply(p)
     return p
-  }, [catalog, profile, projectId, apply, history, setHistory, mood])
+  }, [catalog, profile, projectId, apply, history, setHistory, mood, locks])
 
   /** Go back (-1) or forward (+1) through this visit's surprises, putting that palette on the room. */
   const stepSurprise = useCallback((dir: -1 | 1): Palette | null => {
@@ -164,13 +183,47 @@ export function useHarmony(opts: {
     setRepicking(null)
   }, [repicking, image, elements])
 
+  // ----- palette check and neutrals for the colours on the photo now -----
+  const current: RoleColors = useMemo(() => {
+    const out: RoleColors = {}
+    for (const s of surfaces) {
+      const role = roleOf(s), c = colorOf(catalog, s)
+      // Walls by kind win over a custom "accent" surface for the same role.
+      if (role && c && (!out[role] || s.kind === role)) out[role] = c
+    }
+    return out
+  }, [surfaces, catalog])
+  const issues = useMemo(() => (catalog ? checkPalette(catalog, profile, current) : []), [catalog, profile, current])
+  const neutrals = useMemo(() => (catalog ? neutralsFor(catalog, profile, current.walls) : null), [catalog, profile, current.walls])
+  /** The last swap, so it can be undone. */
+  const [swapUndo, setSwapUndo] = useState<{ id: string; code?: string }[] | null>(null)
+  /** Put one colour on every surface with that role (a swap from the check, or a neutral). */
+  const swapRole = useCallback((role: Role, color: CatalogColor) => {
+    const targets = surfacesRef.current.filter((s) => roleOf(s) === role)
+    if (!targets.length) return false
+    setSwapUndo(targets.map((s) => ({ id: s.id, code: s.colorCode })))
+    void repo.setSurfaceColors(targets.map((s) => ({ id: s.id, colorCode: color.code })))
+    return true
+  }, [])
+  const undoSwap = useCallback(() => {
+    if (!swapUndo) return
+    void repo.setSurfaceColors(swapUndo.map((s) => ({ id: s.id, colorCode: s.code })))
+    setSwapUndo(null)
+  }, [swapUndo])
+  const hasRole = useMemo(() => {
+    const r = new Set<Role>()
+    for (const s of surfaces) { const x = roleOf(s); if (x) r.add(x) }
+    return r
+  }, [surfaces])
+
   const fitOf = useCallback((lab: { L: number; a: number; b: number }) => checkFit(lab, profile), [profile])
 
   return {
     elements, profile, palettes, floorHex,
-    appliedId, surprise, surpriseStep, mood, setMood, stepSurprise, canUndo, apply, undo, surpriseMe,
+    appliedId, surprise, surpriseStep, mood, setMood, locks, toggleLock, unlockAll, stepSurprise, canUndo, apply, undo, surpriseMe,
     addFromMask, addCloseUp, removeElement, removeSwatch,
     repicking, setRepicking, repickAt, fitOf,
+    current, issues, neutrals, swapRole, canUndoSwap: swapUndo !== null, undoSwap, hasRole,
   }
 }
 
