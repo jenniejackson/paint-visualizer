@@ -144,6 +144,9 @@ the room; the area it covers is marked separately in each photo.
      Then **Add to Walls** (or **Cut from Walls**). Edges are snapped to the photo like detection.
    - **Brush** and **Eraser**, with a size slider. On iPad, once you use an Apple Pencil, the pencil
      paints (pressure makes the line thinner) and fingers move and zoom the photo, like drawing apps.
+     While using the Pencil: **double-tap with a finger** to switch between brush and eraser,
+     **tap with two fingers** to undo and **three fingers** to redo. (The Pencil's own double-tap
+     on its side isn't available to web pages, so a finger double-tap does that job.)
    - **Shape** for straight edges (trim, door frames): tap the corners, then tap the first corner
      again or **Finish shape**. **Cut out** removes a shape instead.
    - **Move** to pan and zoom without painting. Two fingers always pinch and pan.
@@ -157,6 +160,8 @@ the room; the area it covers is marked separately in each photo.
 or lamp light. It shifts the light's color and brightness over the painted photo (and the "before"),
 so it's a rough guide: it can't move real shadows or sun patches. For the truest look, add photos of
 the room taken at those times. Details: `src/color/lighting.ts`.
+
+Tool bars sit in a strip below the photo, never on top of it, so every part of the photo can be edited.
 
 Desktop shortcuts: **S** select, **B** brush, **E** eraser, **P** shape, **V** move, **[ ]** brush size,
 **⌘Z / ⇧⌘Z** (Ctrl on Windows) undo/redo, **C** compare, hold **\\** for before, hold **Space** and drag

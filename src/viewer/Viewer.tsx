@@ -46,6 +46,10 @@ export interface ViewerProps {
   source: CanvasImageSource | null
   imageSize: Size | null
   onTap?: (p: Point, scale: number) => void
+  /** One-finger double tap (instead of zooming), e.g. switch brush/eraser while using Apple Pencil. */
+  onDoubleTap?: () => void
+  /** Quick tap with 2 or 3 fingers (undo / redo, like drawing apps). */
+  onMultiTap?: (fingers: number) => void
   pointerTool?: PointerTool
   /** Pointer hovering (mouse, or Apple Pencil hover) in image coordinates; null when it leaves. */
   onHover?: (p: Point | null, scale: number) => void
@@ -66,7 +70,7 @@ const TAP_MS = 400
 const DOUBLE_TAP_MS = 300
 
 export function Viewer(props: ViewerProps) {
-  const { source, imageSize, onTap, pointerTool, onHover, drawOverlay, version, cursor, label, ref, split, beforeSource } = props
+  const { source, imageSize, onTap, onDoubleTap, onMultiTap, pointerTool, onHover, drawOverlay, version, cursor, label, ref, split, beforeSource } = props
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [viewport, setViewport] = useState<Size>({ width: 0, height: 0 })
@@ -200,7 +204,11 @@ export function Viewer(props: ViewerProps) {
 
   // Pointer gestures.
   const pointers = useRef(new Map<number, Point>())
-  const gesture = useRef<{ start: Point; t: number; moved: boolean; multi: boolean; tool: boolean; panOnly: boolean } | null>(null)
+  const gesture = useRef<{
+    start: Point; t: number; moved: boolean; multi: boolean; tool: boolean; panOnly: boolean
+    /** Where each pointer went down, and the most touch pointers down at once (for 2- and 3-finger taps). */
+    starts: Map<number, Point>; fingers: number; onlyTouch: boolean
+  } | null>(null)
   const lastTap = useRef<{ t: number; p: Point } | null>(null)
   const spaceDown = useRef(false)
 
@@ -229,13 +237,16 @@ export function Viewer(props: ViewerProps) {
   const onPointerDown = (e: React.PointerEvent) => {
     const panButton = e.pointerType === 'mouse' && (e.button === 1 || e.button === 2)
     if (e.pointerType === 'mouse' && e.button !== 0 && !panButton) return
-    canvasRef.current?.setPointerCapture(e.pointerId)
+    try { canvasRef.current?.setPointerCapture(e.pointerId) } catch { /* pointer already gone */ }
     const p = localPoint(e)
     pointers.current.set(e.pointerId, p)
     if (pointers.current.size === 1) {
       const panOnly = panButton || spaceDown.current
       const tool = !panOnly && !!pointerTool && pointerTool.accepts(e.pointerType)
-      gesture.current = { start: p, t: performance.now(), moved: false, multi: false, tool, panOnly }
+      gesture.current = {
+        start: p, t: performance.now(), moved: false, multi: false, tool, panOnly,
+        starts: new Map([[e.pointerId, p]]), fingers: e.pointerType === 'touch' ? 1 : 0, onlyTouch: e.pointerType === 'touch',
+      }
       if (tool) {
         onHover?.(null, viewRef.current?.scale ?? 1)
         pointerTool!.down(toImage(p), info(e))
@@ -247,6 +258,9 @@ export function Viewer(props: ViewerProps) {
         pointerTool?.cancel()
       }
       gesture.current.multi = true
+      gesture.current.starts.set(e.pointerId, p)
+      if (e.pointerType !== 'touch') gesture.current.onlyTouch = false
+      gesture.current.fingers = Math.max(gesture.current.fingers, pointers.current.size)
     }
   }
 
@@ -273,6 +287,8 @@ export function Viewer(props: ViewerProps) {
       if (g?.moved) update((v) => panBy(v, p.x - prev.x, p.y - prev.y))
       ptrs.set(e.pointerId, p)
     } else if (ptrs.size >= 2) {
+      const st = g?.starts.get(e.pointerId)
+      if (g && st && !g.moved && Math.hypot(p.x - st.x, p.y - st.y) > TAP_SLOP * 1.5) g.moved = true
       const [a, b] = [...ptrs.entries()].slice(0, 2)
       const other = a[0] === e.pointerId ? b[1] : a[1]
       const prevMid = { x: (prev.x + other.x) / 2, y: (prev.y + other.y) / 2 }
@@ -296,6 +312,11 @@ export function Viewer(props: ViewerProps) {
       else pointerTool?.up()
       return
     }
+    if (g && g.multi && onMultiTap && g.onlyTouch && !g.moved && (g.fingers === 2 || g.fingers === 3)
+      && performance.now() - g.t < TAP_MS && e.type !== 'pointercancel') {
+      onMultiTap(g.fingers)
+      return
+    }
     if (!g || g.moved || g.multi || g.panOnly || performance.now() - g.t > TAP_MS || e.type === 'pointercancel') return
     const p = localPoint(e)
     const v = viewRef.current
@@ -306,7 +327,8 @@ export function Viewer(props: ViewerProps) {
     const now = performance.now()
     if (lastTap.current && now - lastTap.current.t < DOUBLE_TAP_MS) {
       lastTap.current = null
-      toggleZoom(p)
+      if (onDoubleTap && e.pointerType === 'touch') onDoubleTap()
+      else toggleZoom(p)
     } else {
       lastTap.current = { t: now, p }
     }
