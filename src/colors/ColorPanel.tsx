@@ -13,6 +13,7 @@ import { BrowseTab } from './BrowseTab'
 import { ColorDetail } from './ColorDetail'
 import { MatchTab } from './MatchTab'
 import { SavedTab } from './SavedTab'
+import type { Fit } from '../harmony/palettes'
 
 export type ColorTab = 'browse' | 'match' | 'saved'
 
@@ -25,6 +26,8 @@ interface Props {
   canPick: boolean
   onPick: () => void
   onClose: () => void
+  /** "Works with your room?" for a colour (only when the room's fixed elements are known). */
+  fitOf?: (lab: CatalogColor['lab']) => Fit | null
   /** When set, the panel is choosing a paint colour for a surface. */
   assign?: {
     surfaceName: string
@@ -39,7 +42,7 @@ interface Props {
 // Filters survive closing and reopening the panel (and switching photos) for this visit.
 let savedFilters: Filters = DEFAULT_FILTERS
 
-export function ColorPanel({ tab, onTab, matchHex, onMatchHex, picking, canPick, onPick, onClose, assign }: Props) {
+export function ColorPanel({ tab, onTab, matchHex, onMatchHex, picking, canPick, onPick, onClose, fitOf, assign }: Props) {
   const { catalog, error, retry } = useCatalog()
   const [filters, setFiltersState] = useState<Filters>(savedFilters)
   const setFilters = (f: Filters) => { savedFilters = f; setFiltersState(f) }
@@ -113,6 +116,7 @@ export function ColorPanel({ tab, onTab, matchHex, onMatchHex, picking, canPick,
             onSelect={open}
             onFindSimilar={() => { onMatchHex(detail.hex); switchTab('match') }}
             onBack={back}
+            fit={fitOf?.(detail.lab) ?? null}
             use={assign ? {
               label: assign.currentCode === detail.code ? `${assign.surfaceName} uses this color` : `Use for ${assign.surfaceName}`,
               current: assign.currentCode === detail.code,

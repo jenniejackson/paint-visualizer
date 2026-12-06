@@ -166,6 +166,31 @@ export interface Cleanup {
   updatedAt: number
 }
 
+/**
+ * A fixed element of a room (floor, cabinets, sofa, a tile sample...) and its
+ * dominant colours, used to suggest paint palettes that suit it. Found
+ * automatically from detected regions, picked by tapping the room photo, or
+ * from a separate close-up photo. Only small bytes are stored, never Blobs
+ * (see PhotoSettings).
+ */
+export interface FixedElement {
+  id: string
+  projectId: string
+  /** e.g. "Floor", "Sofa", "Tile sample". */
+  label: string
+  source: 'detected' | 'photo' | 'closeup'
+  /** For detected elements: which photo and region they came from. */
+  photoId?: string
+  regionKind?: RegionKind
+  /** 1–5 dominant colours, heaviest first; weights add up to 1. */
+  colors: { hex: string; weight: number }[]
+  /** Small JPEG of the close-up, as bytes. */
+  thumb?: Uint8Array
+  /** Removed by the person (kept so detection doesn't add it back). */
+  hidden?: boolean
+  createdAt: number
+}
+
 export class PaintDB extends Dexie {
   projects!: EntityTable<Project, 'id'>
   photos!: EntityTable<Photo, 'id'>
@@ -176,6 +201,7 @@ export class PaintDB extends Dexie {
   masks!: Table<SurfaceMask, [string, string]>
   detections!: EntityTable<Detection, 'photoId'>
   cleanups!: EntityTable<Cleanup, 'photoId'>
+  fixed!: EntityTable<FixedElement, 'id'>
 
   constructor(name = 'paint-visualizer') {
     super(name)
@@ -208,6 +234,8 @@ export class PaintDB extends Dexie {
     this.version(5).stores({ detections: 'photoId' })
     // v6: clutter removed from photos (the photo records themselves stay write-once).
     this.version(6).stores({ cleanups: 'photoId' })
+    // v7: a room's fixed elements and their colours (for harmony suggestions).
+    this.version(7).stores({ fixed: 'id, projectId' })
   }
 }
 
