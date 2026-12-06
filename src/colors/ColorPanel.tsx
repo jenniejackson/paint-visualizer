@@ -11,7 +11,7 @@ import { repo } from '../projects/repo'
 import { IconClose } from '../ui/icons'
 import { BrowseTab } from './BrowseTab'
 import { ColorDetail } from './ColorDetail'
-import { MatchTab } from './MatchTab'
+import { MatchTab, type PhotoPick } from './MatchTab'
 import { SavedTab } from './SavedTab'
 import type { Fit } from '../harmony/palettes'
 
@@ -22,6 +22,9 @@ interface Props {
   onTab: (t: ColorTab) => void
   matchHex: string
   onMatchHex: (hex: string) => void
+  photoPick?: PhotoPick | null
+  adjustPick: boolean
+  onAdjustPick: (on: boolean) => void
   picking: boolean
   canPick: boolean
   onPick: () => void
@@ -42,7 +45,7 @@ interface Props {
 // Filters survive closing and reopening the panel (and switching photos) for this visit.
 let savedFilters: Filters = DEFAULT_FILTERS
 
-export function ColorPanel({ tab, onTab, matchHex, onMatchHex, picking, canPick, onPick, onClose, fitOf, assign }: Props) {
+export function ColorPanel({ tab, onTab, matchHex, onMatchHex, photoPick, adjustPick, onAdjustPick, picking, canPick, onPick, onClose, fitOf, assign }: Props) {
   const { catalog, error, retry } = useCatalog()
   const [filters, setFiltersState] = useState<Filters>(savedFilters)
   const setFilters = (f: Filters) => { savedFilters = f; setFiltersState(f) }
@@ -128,7 +131,7 @@ export function ColorPanel({ tab, onTab, matchHex, onMatchHex, picking, canPick,
           <BrowseTab catalog={catalog} filters={filters} onFilters={setFilters} favorites={favorites} onSelect={open} />
         )}
         {catalog && !detail && tab === 'match' && (
-          <MatchTab catalog={catalog} hex={matchHex} onHex={onMatchHex} picking={picking} canPick={canPick} onPick={onPick}
+          <MatchTab catalog={catalog} photoPick={photoPick} adjust={adjustPick} onAdjust={onAdjustPick} hex={matchHex} onHex={onMatchHex} picking={picking} canPick={canPick} onPick={onPick}
             includeRetired={filters.includeRetired} onSelect={open} />
         )}
         {catalog && !detail && tab === 'saved' && (

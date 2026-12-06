@@ -32,7 +32,7 @@
  * 6. Blend through the (feathered) mask.
  */
 import { SRGB8_TO_LINEAR, luminance } from './srgb'
-import { hexToLab, type Lab } from './lab'
+import { hexToLab, labToRgb, rgbToLab, type Lab } from './lab'
 
 export const SHEENS = ['flat', 'matte', 'eggshell', 'satin', 'semi-gloss', 'high-gloss'] as const
 export type Sheen = (typeof SHEENS)[number]
@@ -271,4 +271,19 @@ export function recolorInto(
 
 export function targetLab(hex: string): Lab {
   return hexToLab(hex)
+}
+
+/**
+ * The paint colour that would look like `rgb` in this photo: the inverse of how
+ * paint is rendered (step 5 above). A wall photographed in a dim room reads darker
+ * than its paint chip, so matching the raw photo colour picks paints that are too
+ * dark; this undoes the photo's exposure and the light's tint first.
+ * Hue and colourfulness (a, b) are kept; only lightness is lifted back to chip level.
+ */
+export function paintFromPhoto(rgb: [number, number, number], scene: SceneLight): [number, number, number] {
+  const lin = rgb.map((v, i) => SRGB8_TO_LINEAR[Math.max(0, Math.min(255, Math.round(v)))] / scene.tint[i]) as [number, number, number]
+  const toByte = (c: number) => Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055))
+  const lab = rgbToLab(lin.map((c) => toByte(Math.max(0, Math.min(1, c)))) as [number, number, number])
+  const Y = Math.min(1, lToY(lab.L) / scene.exposure)
+  return labToRgb({ L: yToL(Y), a: lab.a, b: lab.b })
 }

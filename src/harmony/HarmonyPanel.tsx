@@ -55,6 +55,8 @@ interface Props {
   repicking: { id: string; index: number } | null
   onRepick: (id: string, index: number) => void
   onCancelRepick: () => void
+  /** Open the closest Behr paints for a furnishing colour. */
+  onFindPaint: (hex: string, label: string, fromPhoto: boolean) => void
   onClose: () => void
 }
 
@@ -124,7 +126,7 @@ export function HarmonyPanel(p: Props) {
               {p.elements.map((e) => (
                 <ElementRow key={e.id} element={e} repicking={p.repicking?.id === e.id ? p.repicking.index : null}
                   onRemove={() => p.onRemoveElement(e.id)} onRemoveSwatch={(i) => p.onRemoveSwatch(e.id, i)}
-                  onRepick={(i) => p.onRepick(e.id, i)} onCancelRepick={p.onCancelRepick} />
+                  onRepick={(i) => p.onRepick(e.id, i)} onCancelRepick={p.onCancelRepick} onFindPaint={p.onFindPaint} />
               ))}
             </ul>
           )}
@@ -174,7 +176,8 @@ export function HarmonyPanel(p: Props) {
   )
 }
 
-function ElementRow({ element: e, repicking, onRemove, onRemoveSwatch, onRepick, onCancelRepick }: {
+function ElementRow({ element: e, repicking, onRemove, onRemoveSwatch, onRepick, onCancelRepick, onFindPaint }: {
+  onFindPaint: (hex: string, label: string, fromPhoto: boolean) => void
   element: FixedElement
   repicking: number | null
   onRemove: () => void
@@ -215,6 +218,7 @@ function ElementRow({ element: e, repicking, onRemove, onRemoveSwatch, onRepick,
             </span>
           ) : (
             <span className="swatch-actions">
+              <button type="button" className="link-btn" onClick={() => onFindPaint(e.colors[shown].hex, e.label, e.source !== 'closeup')}>Closest Behr paints</button>
               <button type="button" className="link-btn" onClick={() => onRepick(shown)}>Pick again from photo</button>
               {e.colors.length > 1 && <button type="button" className="link-btn danger" onClick={() => { onRemoveSwatch(shown); setOpen(null) }}>Remove color</button>}
             </span>
