@@ -5,7 +5,8 @@
  */
 import { useEffect, useState } from 'react'
 import type { Scheme, Surface } from '../projects/db'
-import { schemeMatches } from '../projects/repo'
+import { schemeMatches, schemePalette } from '../projects/repo'
+import { SHEENS, SHEEN_LABELS, type Sheen } from '../color/recolor'
 import { codeKey, type Catalog } from '../catalog/catalog'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { IconCart, IconClose, IconCompare, IconPhoto } from '../ui/icons'
@@ -21,6 +22,8 @@ interface Props {
   onRename: (id: string, name: string) => void
   onDuplicate: (id: string) => void
   onDelete: (id: string) => void
+  /** Change one surface in a saved scheme; `onRoom` also changes the photo. */
+  onEditEntry: (id: string, surfaceId: string, patch: { colorCode?: string | null; sheen?: Sheen }, onRoom: boolean) => void
   onCompare: () => void
   onFinalView: () => void
   onShoppingList: () => void
@@ -122,7 +125,7 @@ export function SchemesPanel(props: Props) {
   )
 }
 
-function SchemeRow({ scheme, surfaces, catalog, onPhoto, canUpdate, onApply, onUpdate, onRename, onDuplicate, onDelete }: Props & {
+function SchemeRow({ scheme, surfaces, catalog, onPhoto, canUpdate, onApply, onUpdate, onRename, onDuplicate, onDelete, onEditEntry }: Props & {
   scheme: Scheme
   onPhoto: boolean
   canUpdate: boolean
@@ -130,7 +133,15 @@ function SchemeRow({ scheme, surfaces, catalog, onPhoto, canUpdate, onApply, onU
   const [renaming, setRenaming] = useState(false)
   const [name, setName] = useState(scheme.name)
   const [confirm, setConfirm] = useState<'delete' | 'update' | null>(null)
+  const [editing, setEditing] = useState(false)
   useEffect(() => setName(scheme.name), [scheme.name])
+  // Editing shows the scheme on the photo, so each change can be seen.
+  const startEdit = () => {
+    if (!onPhoto) onApply(scheme.id)
+    setEditing(true)
+  }
+  const choices = schemeChoices(scheme, surfaces)
+  const palette = schemePalette(scheme)
 
   return (
     <li className={onPhoto ? 'scheme-card on-photo' : 'scheme-card'}>
@@ -147,12 +158,45 @@ function SchemeRow({ scheme, surfaces, catalog, onPhoto, canUpdate, onApply, onU
         )}
         {onPhoto && !renaming && <span className="scheme-badge">On the photo</span>}
       </div>
-      <SchemeSwatches choices={schemeChoices(scheme, surfaces)} catalog={catalog} />
-      <div className="surface-actions">
-        {!onPhoto && <button type="button" className="btn btn-primary" onClick={() => onApply(scheme.id)}>Show on photo</button>}
-      </div>
-      {!renaming && (
+      {editing ? (
+        <div className="scheme-edit">
+          <p className="paint-intro">Swap this palette's colors between surfaces. Changes show on the photo and are saved in the scheme.</p>
+          {choices.map((c) => {
+            const color = c.colorCode ? catalog?.byCode.get(codeKey(c.colorCode)) : undefined
+            return (
+              <div key={c.surfaceId} className="scheme-edit-row">
+                <span className={color ? 'scheme-swatch' : 'scheme-swatch no-color'} style={color ? { background: color.hex } : undefined} aria-hidden="true" />
+                <span className="scheme-edit-name">{c.name}</span>
+                <label className="visually-hidden" htmlFor={`sc-${scheme.id}-${c.surfaceId}`}>{c.name} color</label>
+                <select id={`sc-${scheme.id}-${c.surfaceId}`} className="input" value={c.colorCode ?? ''}
+                  onChange={(e) => onEditEntry(scheme.id, c.surfaceId, { colorCode: e.target.value || null }, true)}>
+                  {palette.map((code) => {
+                    const pc = catalog?.byCode.get(codeKey(code))
+                    return <option key={code} value={code}>{pc ? `${pc.name} (${pc.code})` : code}</option>
+                  })}
+                  <option value="">No color</option>
+                </select>
+                <label className="visually-hidden" htmlFor={`ss-${scheme.id}-${c.surfaceId}`}>{c.name} sheen</label>
+                <select id={`ss-${scheme.id}-${c.surfaceId}`} className="input scheme-edit-sheen" value={c.sheen}
+                  onChange={(e) => onEditEntry(scheme.id, c.surfaceId, { sheen: e.target.value as Sheen }, true)}>
+                  {SHEENS.map((k) => <option key={k} value={k}>{SHEEN_LABELS[k]}</option>)}
+                </select>
+              </div>
+            )
+          })}
+          <button type="button" className="btn btn-primary" onClick={() => setEditing(false)}>Done</button>
+        </div>
+      ) : (
+        <>
+          <SchemeSwatches choices={choices} catalog={catalog} />
+          <div className="surface-actions">
+            {!onPhoto && <button type="button" className="btn btn-primary" onClick={() => onApply(scheme.id)}>Show on photo</button>}
+          </div>
+        </>
+      )}
+      {!renaming && !editing && (
         <div className="surface-more">
+          <button type="button" className="link-btn" onClick={startEdit}>Edit colors</button>
           <button type="button" className="link-btn" onClick={() => setRenaming(true)}>Rename</button>
           <button type="button" className="link-btn" onClick={() => onDuplicate(scheme.id)}>Duplicate</button>
           {canUpdate && <button type="button" className="link-btn" onClick={() => setConfirm('update')}>Replace with colors on photo</button>}

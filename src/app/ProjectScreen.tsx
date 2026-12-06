@@ -953,6 +953,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           onRename={(id, name) => void repo.renameScheme(id, name)}
           onDuplicate={(id) => void repo.duplicateScheme(id)}
           onDelete={(id) => void repo.deleteScheme(id)}
+          onEditEntry={(id, surfaceId, patch, onRoom) => void repo.editSchemeEntry(id, surfaceId, patch, onRoom)}
           onCompare={() => setOverlay('compare')}
           onFinalView={() => setOverlay('final')}
           onShoppingList={() => setOverlay('shopping')}

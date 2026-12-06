@@ -36,6 +36,15 @@
 .scheme-swatch-surface { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .scheme-swatch-name { font-size: 0.875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* Editing a saved scheme: one row per surface, colour from the palette and sheen. */
+.scheme-edit { display: grid; gap: 8px; }
+.scheme-edit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 4px; }
+.scheme-edit-name { font-weight: 600; font-size: 0.925rem; width: 64px; }
+.scheme-edit-row .input { flex: 1 1 200px; padding-right: 6px; }
+.scheme-edit-row .scheme-edit-sheen { flex: 1 0 120px; }
+.scheme-swatch.no-color { background: repeating-linear-gradient(135deg, transparent 0 5px, var(--border) 5px 6px), var(--surface); }
+.scheme-edit .btn { justify-self: start; }
+
 /* ----- Full-screen views ----- */
 .overlay-screen {
   position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column;

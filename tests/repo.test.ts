@@ -207,4 +207,26 @@ describe('saved schemes and room size', () => {
     expect(await db.roomSizes.count()).toBe(0)
     expect(await db.schemes.count()).toBe(0)
   })
+
+  it('edits a saved scheme, keeping its palette colors to swap between', async () => {
+    const { schemePalette } = await import('../src/projects/repo')
+    const p = await repo.createProject('Den')
+    const [walls, trim, , doors] = await repo.ensureSurfaces(p.id)
+    await repo.updateSurface(walls.id, { colorCode: 'S350-1' })
+    await repo.updateSurface(trim.id, { colorCode: 'PR-W15' })
+    await repo.updateSurface(doors.id, { colorCode: 'M500-7' })
+    const s = await repo.saveScheme(p.id, 'A')
+    expect(schemePalette(s)).toEqual(['S350-1', 'PR-W15', 'M500-7'])
+    // Swap: walls take the door color, doors the trim white. The old wall color stays in the palette.
+    await repo.editSchemeEntry(s.id, walls.id, { colorCode: 'M500-7' }, true)
+    await repo.editSchemeEntry(s.id, doors.id, { colorCode: 'PR-W15', sheen: 'satin' }, false)
+    const after = (await db.schemes.get(s.id))!
+    expect(after.entries.find((e) => e.surfaceId === walls.id)!.colorCode).toBe('M500-7')
+    expect(after.entries.find((e) => e.surfaceId === doors.id)).toMatchObject({ colorCode: 'PR-W15', sheen: 'satin' })
+    expect(schemePalette(after)).toEqual(['S350-1', 'PR-W15', 'M500-7'])
+    expect((await db.surfaces.get(walls.id))!.colorCode).toBe('M500-7')
+    expect((await db.surfaces.get(doors.id))!.colorCode).toBe('M500-7')
+    await repo.editSchemeEntry(s.id, trim.id, { colorCode: null }, true)
+    expect((await db.surfaces.get(trim.id))!.colorCode).toBeUndefined()
+  })
 })
