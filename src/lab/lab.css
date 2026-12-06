@@ -1,0 +1,24 @@
+.lab { max-width: 1100px; margin: 0 auto; padding: calc(16px + var(--safe-top)) 16px calc(32px + var(--safe-bottom)); display: grid; gap: 24px; }
+.lab header { display: grid; gap: 8px; }
+.lab h1 { font-size: 1.6rem; }
+.lab h2 { font-size: 1.1rem; margin-bottom: 10px; }
+.lab p { max-width: 70ch; }
+.lab-back { color: var(--accent); }
+.lab-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+.lab-thumb { display: grid; gap: 4px; padding: 6px; border: 2px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); text-align: left; font: inherit; font-size: 0.8rem; cursor: pointer; }
+.lab-thumb img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; }
+.lab-thumb span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-thumb[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); }
+.lab-row { display: flex; gap: 10px; align-items: center; min-height: var(--tap); }
+.lab-row select { font: inherit; min-height: 36px; }
+.lab-go { min-height: var(--tap); padding: 0 24px; border: 0; border-radius: var(--radius); background: var(--accent); color: var(--accent-text); font: inherit; font-weight: 600; cursor: pointer; }
+.lab-go:disabled { opacity: 0.5; cursor: default; }
+.lab-error { color: var(--danger); }
+.lab-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.lab-result { margin: 0; display: grid; gap: 8px; align-content: start; }
+.lab-result canvas { width: 100%; height: auto; border-radius: 8px; background: var(--stage); }
+.lab-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.9rem; }
+.lab-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; }
+.lab-table { border-collapse: collapse; width: 100%; max-width: 640px; font-size: 0.92rem; }
+.lab-table td { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.lab-table td:last-child { text-align: right; white-space: nowrap; padding-left: 16px; }

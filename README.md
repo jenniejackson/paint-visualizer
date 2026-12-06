@@ -124,6 +124,14 @@ in **Found in this photo**, each area tinted on the photo. Pick what each one is
   kept in the browser's cache. It uses WebGPU where available (iPadOS 26 / Safari 26 and newer,
   recent Chrome) and falls back to WebAssembly, which is slower.
 
+### Detection test page (experimental)
+`lab.html` compares today's detection with an experimental one on any photo already in the app:
+**Segment Anything 2.1 tiny** (`onnx-community/sam2.1-hiera-tiny-ONNX`) is prompted with a grid of
+points and draws crisp outlines; **SegFormer-B5** (`Xenova/segformer-b5-finetuned-ade-640-640`)
+names each outlined piece (see `src/ml/sharp.ts`). It shows both results side by side with the time
+each step took and what was downloaded (about 260 MB the first time with WebGPU, about 165 MB
+without). It only reads photos; rooms aren't changed.
+
 ### Painting surfaces
 Tap **Paint** in a room. Every room starts with **Walls, Trim, Ceiling and Doors**; add your own
 (e.g. "Accent wall") at the bottom of the list. A surface's color and sheen apply to every photo of

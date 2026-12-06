@@ -19,7 +19,7 @@ import { slic, superpixelMeans, type Superpixels } from '../mask/superpixels'
 import { SRGB8_TO_LINEAR } from '../color/srgb'
 import { classToGroup, G, REGION_KINDS, type RegionKind } from './regions'
 
-const NUM_GROUPS = 7 // walls, ceiling, door, floor, window, cabinets, other
+export const NUM_GROUPS = 7 // walls, ceiling, door, floor, window, cabinets, other
 
 export interface AnalyzeInput {
   /** Raw logits, class-major: [numClasses][lh][lw]. */
@@ -128,6 +128,12 @@ export function analyze(input: AnalyzeInput): AnalyzeResult {
   }
 
   // 4. Full-size masks with soft edges where two regions meet.
+  return finishRegions(probs, mw, mh, width, height, trimFound)
+}
+
+/** Full-size masks (soft one-pixel edges where two regions meet) from medium-size group probabilities, trim included. */
+export function finishRegions(probs: Float32Array[], mw: number, mh: number, width: number, height: number, trimFound: ReturnType<typeof detectTrim>, steep = 4): AnalyzeResult {
+  const nMid = mw * mh
   const regions: DetectedRegion[] = []
   const total = width * height
   for (const kind of REGION_KINDS) {
@@ -144,7 +150,7 @@ export function analyze(input: AnalyzeInput): AnalyzeResult {
       if (v > 0.5) any = true
     }
     if (!any) continue
-    const mask = probToMask(margin, mw, mh, width, height, 4)
+    const mask = probToMask(margin, mw, mh, width, height, steep)
     let count = 0
     for (let i = 0; i < total; i++) if (mask[i] >= 128) count++
     const area = count / total
@@ -157,7 +163,7 @@ export function analyze(input: AnalyzeInput): AnalyzeResult {
 }
 
 /** ADE20K's "mirror". */
-const MIRROR_CLASS = 27
+export const MIRROR_CLASS = 27
 
 /** Softmax probability of one class. Returns an lw × lh map. */
 export function classProbability(logits: Float32Array, numClasses: number, n: number, cls: number): Float32Array {
@@ -179,7 +185,7 @@ const setLabel = (labels: Uint8Array, probs: Float32Array[], i: number, g: numbe
 }
 
 /** Colour distance with lightness counted half (shading and reflections change lightness more than hue). */
-const paintDist = (L: Float32Array, A: Float32Array, B: Float32Array, i: number, c: Lab3) =>
+export const paintDist = (L: Float32Array, A: Float32Array, B: Float32Array, i: number, c: Lab3) =>
   Math.hypot((L[i] - c[0]) / 2, A[i] - c[1], B[i] - c[2])
 
 /** The main colours of a region (k-means; clusters with at least 10% of it). */
@@ -197,7 +203,7 @@ export function paintColours(labels: Uint8Array, L: Float32Array, A: Float32Arra
 /** Below this share of edge pixels in a 5 × 5 window a pixel counts as smooth (painted), not a grout line or wood grain. */
 const SMOOTH = 0.15
 /** How close (lightness counted half) a pixel must be to one of a region's paint colours to join it. */
-const PAINT_TOL = 9
+export const PAINT_TOL = 9
 
 /**
  * Grows the listed regions into neighbouring unclaimed pixels that are smooth,
@@ -605,7 +611,7 @@ function boundary(labels: Uint8Array, w: number, h: number, a: number, b: number
   return any ? { seeds, dA, dB } : null
 }
 
-type Lab3 = [number, number, number]
+export type Lab3 = [number, number, number]
 const dE = (L: Float32Array, A: Float32Array, B: Float32Array, i: number, c: Lab3) =>
   Math.hypot(L[i] - c[0], A[i] - c[1], B[i] - c[2])
 

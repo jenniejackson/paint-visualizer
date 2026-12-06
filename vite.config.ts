@@ -10,7 +10,11 @@ export default defineConfig({
   plugins: [react()],
   worker: { format: 'es' },
   // heic2any (~1.3 MB) is loaded only when a HEIC photo needs converting.
-  build: { chunkSizeWarningLimit: 1500 },
+  build: {
+    chunkSizeWarningLimit: 1500,
+    // lab.html: the detection test page (compares today's detection with an experimental one).
+    rollupOptions: { input: { main: 'index.html', lab: 'lab.html' } },
+  },
   test: {
     environment: 'jsdom',
     include: ['tests/**/*.test.ts'],
