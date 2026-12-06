@@ -5,6 +5,7 @@
  */
 import type { Mask, Rect } from './mask'
 import type { BrushMode } from './brush'
+import { featherMask } from './feather'
 
 export interface Pt {
   x: number
@@ -12,6 +13,38 @@ export interface Pt {
 }
 
 const SUB = 5 // sample lines per pixel row
+
+/**
+ * Like `fillPolygon`, with the edge softened by `soften` px (a slight
+ * feather, so a shape blends like real paint instead of ending in a razor
+ * line). `soften` 0 is the plain anti-aliased fill.
+ */
+export function fillSoftPolygon(m: Mask, pts: Pt[], mode: BrushMode, soften: number): Rect | null {
+  if (soften <= 0) return fillPolygon(m, pts, mode)
+  if (pts.length < 3) return null
+  const pad = 2 * soften + 1
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y)
+  const x0 = Math.max(0, Math.floor(Math.min(...xs)) - pad), x1 = Math.min(m.width, Math.ceil(Math.max(...xs)) + pad)
+  const y0 = Math.max(0, Math.floor(Math.min(...ys)) - pad), y1 = Math.min(m.height, Math.ceil(Math.max(...ys)) + pad)
+  if (x1 <= x0 || y1 <= y0) return null
+  // Fill into a small scratch mask, blur it, then merge like a brush stroke.
+  const w = x1 - x0, h = y1 - y0
+  const tmp: Mask = { width: w, height: h, data: new Uint8Array(w * h) }
+  if (!fillPolygon(tmp, pts.map((p) => ({ x: p.x - x0, y: p.y - y0 })), 'add')) return null
+  const soft = featherMask(tmp, soften).data
+  for (let y = 0; y < h; y++) {
+    const row = (y + y0) * m.width + x0
+    for (let x = 0; x < w; x++) {
+      const v = soft[y * w + x]
+      if (!v) continue
+      const i = row + x
+      if (mode === 'add') {
+        if (v > m.data[i]) m.data[i] = v
+      } else if (255 - v < m.data[i]) m.data[i] = 255 - v
+    }
+  }
+  return { x0, y0, x1, y1 }
+}
 
 export function fillPolygon(m: Mask, pts: Pt[], mode: BrushMode): Rect | null {
   if (pts.length < 3) return null

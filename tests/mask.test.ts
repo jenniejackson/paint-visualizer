@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  createMask, decodeMask, diffRect, encodeMask, featherMask, fillPolygon, maskBounds, MaskHistory,
+  createMask, decodeMask, diffRect, encodeMask, featherMask, fillPolygon, fillSoftPolygon, maskBounds, MaskHistory,
   pressureRadius, readRect, stampDisc, stampSegment, writeRect, isMaskEmpty,
 } from '../src/mask'
 
@@ -137,5 +137,42 @@ describe('undo history', () => {
     let n = 0
     while (h.undo(() => m)) n++
     expect(n).toBe(1)
+  })
+})
+
+describe('soft polygon fill', () => {
+  const square = [{ x: 10, y: 10 }, { x: 30, y: 10 }, { x: 30, y: 30 }, { x: 10, y: 30 }]
+
+  it('keeps the middle solid and ramps the edge over a few pixels', () => {
+    const m = createMask(40, 40)
+    const r = fillSoftPolygon(m, square, 'add', 2)
+    expect(r).not.toBeNull()
+    const at = (x: number, y: number) => m.data[y * 40 + x]
+    expect(at(20, 20)).toBe(255)
+    // Across the left edge (x = 10): fades in, no hard step.
+    const row = [6, 8, 10, 12, 14].map((x) => at(x, 20))
+    expect(row[0]).toBeLessThan(row[1])
+    expect(row[1]).toBeLessThan(row[2])
+    expect(row[2]).toBeLessThan(row[3])
+    expect(row[2]).toBeGreaterThan(60)
+    expect(row[2]).toBeLessThan(200)
+    expect(at(2, 20)).toBe(0)
+  })
+
+  it('cuts out softly too', () => {
+    const m = createMask(40, 40)
+    m.data.fill(255)
+    fillSoftPolygon(m, square, 'erase', 2)
+    expect(m.data[20 * 40 + 20]).toBe(0)
+    expect(m.data[20 * 40 + 2]).toBe(255)
+    expect(m.data[20 * 40 + 10]).toBeGreaterThan(50)
+    expect(m.data[20 * 40 + 10]).toBeLessThan(200)
+  })
+
+  it('softness 0 is the plain fill', () => {
+    const a = createMask(40, 40), b = createMask(40, 40)
+    fillSoftPolygon(a, square, 'add', 0)
+    fillPolygon(b, square, 'add')
+    expect(a.data).toEqual(b.data)
   })
 })

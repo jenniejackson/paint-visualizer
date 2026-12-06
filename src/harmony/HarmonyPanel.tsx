@@ -7,7 +7,7 @@ import type { CatalogColor } from '../catalog/catalog'
 import type { FixedElement } from '../projects/db'
 import { describeColor } from '../color/extract'
 import { hexToLab } from '../color/lab'
-import { IconBack, IconClose, IconDice, IconForward, IconPhoto, IconPlus, IconWand } from '../ui/icons'
+import { IconBack, IconClose, IconDice, IconForward, IconPhoto, IconPlus } from '../ui/icons'
 import { useObjectUrl } from '../ui/useObjectUrl'
 import { RoomSketch } from './RoomSketch'
 import { MOODS, MOOD_GROUPS, SCHEME_TITLES, moodById, type MoodId, type Palette } from './palettes'
@@ -54,8 +54,6 @@ interface Props {
   repicking: { id: string; index: number } | null
   onRepick: (id: string, index: number) => void
   onCancelRepick: () => void
-  /** No detection yet for this photo: offer it, since it finds the floor and cabinets. */
-  detect: { show: boolean; running: boolean; onClick: () => void }
   onClose: () => void
 }
 
@@ -120,11 +118,6 @@ export function HarmonyPanel(p: Props) {
         <section className="ideas-section" aria-labelledby="room-colors-title">
           <h3 id="room-colors-title" className="ideas-heading">What's in your room</h3>
           <p className="paint-intro">Floors, cabinets and furniture in the photo, plus pictures of art, rugs, bedding or anything you plan to add. Palettes and surprises are picked to suit these colors.</p>
-          {p.detect.show && (
-            <button type="button" className="btn detect-btn" disabled={p.detect.running} onClick={p.detect.onClick}>
-              <IconWand width={20} height={20} /> {p.detect.running ? 'Finding floor and cabinets…' : 'Find the floor and cabinets automatically'}
-            </button>
-          )}
           {p.elements.length > 0 && (
             <ul className="elements">
               {p.elements.map((e) => (

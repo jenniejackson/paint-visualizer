@@ -15,7 +15,7 @@
  * subscribes via `subscribe` for button states.
  */
 import {
-  clipRect, createMask, emptyRect, fillPolygon, isEmptyRect, isMaskEmpty, maskBounds, MaskHistory, readRect,
+  clipRect, createMask, emptyRect, fillSoftPolygon, isEmptyRect, isMaskEmpty, maskBounds, MaskHistory, readRect,
   stampDisc, stampSegment, unionRect, writeRect, type BrushMode, type Mask, type Pt, type Rect, type StrokePoint,
 } from '../mask'
 import type { Sheen } from '../color/recolor'
@@ -23,6 +23,14 @@ import type { Gains } from '../color/whiteBalance'
 import { PaintClient } from '../render/paintClient'
 import type { PaintLayerSpec } from '../render/renderer'
 import { repo } from '../projects/repo'
+
+/**
+ * Slight feather for Shape edges, in mask pixels: about 1 px per 1000 px of the
+ * photo's long side (2 on a typical 2048 px photo), so edges are soft but crisp.
+ */
+export function shapeSoftness(width: number, height: number): number {
+  return Math.max(1, Math.round(Math.max(width, height) / 1000))
+}
 
 export interface SurfacePaint {
   id: string
@@ -259,7 +267,7 @@ export class PaintController {
     if (!id || points.length < 3) return
     const mask = this.maskFor(id)
     const before = mask.data.slice()
-    const r = fillPolygon(mask, points, mode)
+    const r = fillSoftPolygon(mask, points, mode, shapeSoftness(this.width, this.height))
     if (!r) return
     const rect = clipRect(r, this.width, this.height)
     this.refreshCanvases(rect)
