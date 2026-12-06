@@ -5,8 +5,19 @@ import { parseHex, rgbToHex, rgbToLab } from '../color/lab'
 import { IconEyedropper } from '../ui/icons'
 import { TAP, MOUSE } from '../ui/pointer'
 
+/** A colour taken from the room photo: as photographed, and corrected for the photo's lighting. */
+export interface PhotoPick {
+  raw: string
+  adjusted: string
+  /** What was sampled, e.g. "Sofa" (from Ideas). */
+  label?: string
+}
+
 interface Props {
   catalog: Catalog
+  photoPick?: PhotoPick | null
+  adjust: boolean
+  onAdjust: (on: boolean) => void
   hex: string
   onHex: (hex: string) => void
   picking: boolean
@@ -16,7 +27,7 @@ interface Props {
   onSelect: (c: CatalogColor) => void
 }
 
-export function MatchTab({ catalog, hex, onHex, picking, canPick, onPick, includeRetired, onSelect }: Props) {
+export function MatchTab({ catalog, photoPick, adjust, onAdjust, hex, onHex, picking, canPick, onPick, includeRetired, onSelect }: Props) {
   const [text, setText] = useState(hex)
   useEffect(() => setText(hex), [hex])
   const rgb = parseHex(text)
@@ -53,6 +64,23 @@ export function MatchTab({ catalog, hex, onHex, picking, canPick, onPick, includ
         </button>
       </div>
       {text.length > 0 && !valid && <p className="field-error" role="status">Enter 6 hex digits, like #C4C0BB.</p>}
+      {photoPick && !picking && (
+        <div className="match-from-photo">
+          <p className="match-from-photo-head">{photoPick.label ? `${photoPick.label} color from your photo` : 'Color from your photo'}</p>
+          <div className="match-from-photo-pair">
+            <span><span className="pick-chip" style={{ background: photoPick.raw }} aria-hidden="true" />As photographed <span className="muted">{photoPick.raw.toUpperCase()}</span></span>
+            <span><span className="pick-chip" style={{ background: photoPick.adjusted }} aria-hidden="true" />Corrected <span className="muted">{photoPick.adjusted.toUpperCase()}</span></span>
+          </div>
+          <label className="switch">
+            <input type="checkbox" checked={adjust} onChange={(e) => onAdjust(e.target.checked)} />
+            <span>Correct for the photo's lighting</span>
+          </label>
+          <p className="hint">
+            Photos usually come out darker than the real surface, and room light tints them. With this on, the match
+            undoes that the same way paint is shown on your walls, so the paint you pick will look right in this photo.
+          </p>
+        </div>
+      )}
       {picking && <p className="hint">{TAP} the spot on the photo you want to match. It averages a small area so grain doesn't throw it off. {MOUSE ? 'Scroll' : 'Pinch'} to zoom in first for small areas.</p>}
 
       {matches.length > 0 && (

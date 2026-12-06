@@ -8,7 +8,7 @@ import { pointInPolygon } from './geometry'
 
 export const SAMPLE_SIZE = 360
 
-function shrink(source: CanvasImageSource, width: number, height: number): { data: Uint8ClampedArray; w: number; h: number } | null {
+export function shrink(source: CanvasImageSource, width: number, height: number): { data: Uint8ClampedArray; w: number; h: number } | null {
   const scale = Math.min(1, SAMPLE_SIZE / Math.max(width, height))
   const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale))
   const c = document.createElement('canvas')

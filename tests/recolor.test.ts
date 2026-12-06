@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { NEUTRAL_SCENE, recolorInto, regionStats, sceneLight, SHEENS, type SceneLight, type Sheen } from '../src/color/recolor'
+import { NEUTRAL_SCENE, paintFromPhoto, recolorInto, regionStats, sceneLight, SHEENS, type SceneLight, type Sheen } from '../src/color/recolor'
 import { deltaE2000 } from '../src/color/deltaE'
 import { hexToLab, parseHex, rgbToLab, type RGB8 } from '../src/color/lab'
 import { PaintRenderer } from '../src/render/renderer'
@@ -147,5 +147,29 @@ describe('scene light', () => {
     const roomWhite = rgbToLab(gray(190)).L
     expect(before).toBeGreaterThan(94)
     expect(Math.abs(after - roomWhite)).toBeLessThan(4)
+  })
+})
+
+describe('paintFromPhoto (eyedropper lighting correction)', () => {
+  it('is a no-op for a neutral, full-exposure scene', () => {
+    expect(paintFromPhoto([196, 192, 187], NEUTRAL_SCENE)).toEqual([196, 192, 187])
+  })
+  it('undoes the exposure the renderer applies, keeping the hue', () => {
+    // Render a flat patch of Natural Gray into a photo exposed at 0.7 and read it back.
+    const scene = { exposure: 0.7, tint: [1, 1, 1] as [number, number, number] }
+    const src = new Uint8ClampedArray(4 * 16).fill(128)
+    const out = new Uint8ClampedArray(src.length)
+    const mask = new Uint8Array(16).fill(255)
+    recolorInto(src, out, 4, mask, { target: hexToLab('#c4c0bb'), sheen: 'flat', stats: regionStats(src, mask), scene })
+    const seen: [number, number, number] = [out[0], out[1], out[2]]
+    expect(seen[1]).toBeLessThan(180) // darker than the chip in this photo
+    const back = paintFromPhoto(seen, scene)
+    expect(deltaE2000(rgbToLab(back), hexToLab('#c4c0bb'))).toBeLessThan(1.5)
+  })
+  it('removes the light tint', () => {
+    const warm = { exposure: 1, tint: [1.08, 1, 0.9] as [number, number, number] }
+    const back = paintFromPhoto([212, 196, 170], warm)
+    const raw = rgbToLab([212, 196, 170])
+    expect(rgbToLab(back).b).toBeLessThan(raw.b) // less yellow once the warm light is taken out
   })
 })

@@ -12,8 +12,11 @@ import { ShortcutsDialog } from './ShortcutsDialog'
 import { PhotoTip } from '../ui/PhotoTip'
 import { IconBack, IconBookmark, IconBroom, IconDice, IconDrop, IconFit, IconForward, IconKeyboard, IconMinus, IconPalette, IconPlus, IconRoller, IconRotate, IconSwatches, IconTrash } from '../ui/icons'
 import { ColorPanel, type ColorTab } from '../colors/ColorPanel'
+import type { PhotoPick } from '../colors/MatchTab'
+import { NEUTRAL_SCENE, paintFromPhoto, sceneLight } from '../color/recolor'
+import { shrink } from '../harmony/sample'
 import { sampleAverage } from '../color/sample'
-import { rgbToHex } from '../color/lab'
+import { parseHex, rgbToHex } from '../color/lab'
 import { useObjectUrl } from '../ui/useObjectUrl'
 import { navigate } from './router'
 import { WhiteBalancePanel } from './WhiteBalancePanel'
@@ -142,6 +145,9 @@ function PhotoThumb({ photo, active, onSelect }: { photo: Photo; active: boolean
 type PanelKind = 'colors' | 'paint' | 'cleanup' | 'ideas' | 'schemes' | null
 
 /** Panel and tool state that carries over when switching photos in a room. */
+/** Remembered for this visit: correct eyedropper colours for the photo's lighting. */
+let adjustPickPref = true
+
 let workspaceUi: { panel: PanelKind; tab: ColorTab; hex: string; tool: Tool; brush: number; shapeMode: ShapeMode; cleanupTool: CleanupTool } = {
   panel: null, tab: 'browse', hex: '', tool: 'select', brush: 40, shapeMode: 'add', cleanupTool: 'select',
 }
@@ -196,6 +202,25 @@ function PhotoWorkspace({ photo, onDeleted, railOpen, onRail, panelFolded, onPan
   const [matchHex, setMatchHex] = useState(workspaceUi.hex)
   const [picking, setPicking] = useState(false)
   const [pickPoint, setPickPoint] = useState<Point | null>(null)
+  const [photoPick, setPhotoPick] = useState<PhotoPick | null>(null)
+  const [adjustPick, setAdjustPickState] = useState(adjustPickPref)
+  const setAdjustPick = (on: boolean) => {
+    adjustPickPref = on
+    setAdjustPickState(on)
+    if (photoPick) setMatchHex(on ? photoPick.adjusted : photoPick.raw)
+  }
+  // How bright a white surface is in this photo and the light's colour, for eyedropper matches.
+  const scene = useMemo(() => {
+    if (!image) return NEUTRAL_SCENE
+    const small = shrink(image.display, image.display.width, image.display.height)
+    return small ? sceneLight(small.data) : NEUTRAL_SCENE
+  }, [image])
+  /** Show a colour taken from the photo in Match, corrected for the photo's lighting. */
+  const matchPhotoColor = useCallback((raw: string, label?: string) => {
+    const adjusted = rgbToHex(paintFromPhoto(parseHex(raw)!, scene))
+    setPhotoPick({ raw, adjusted, label })
+    setMatchHex(adjustPickPref ? adjusted : raw)
+  }, [scene])
 
   // ----- paint state -----
   const { catalog } = useCatalog()
@@ -338,17 +363,18 @@ function PhotoWorkspace({ photo, onDeleted, railOpen, onRail, panelFolded, onPan
     (p: Point) => {
       if (!image) return
       const ctx = image.display.getContext('2d', { willReadFrequently: true })
-      const r = 2, x0 = Math.floor(p.x) - r, y0 = Math.floor(p.y) - r
+      // A 9×9 patch: smooths out fabric weave and photo grain.
+      const r = 4, x0 = Math.floor(p.x) - r, y0 = Math.floor(p.y) - r
       if (!ctx || p.x < 0 || p.y < 0 || p.x >= image.display.width || p.y >= image.display.height) return
       // Read only the small area around the tap from the photo as shown (with any white-balance correction).
       const patch = ctx.getImageData(x0, y0, 2 * r + 1, 2 * r + 1)
       const rgb = sampleAverage({ width: patch.width, height: patch.height, data: patch.data }, r, r, r)
       if (!rgb) return
-      setMatchHex(rgbToHex(rgb))
+      matchPhotoColor(rgbToHex(rgb))
       setPickPoint({ x: p.x, y: p.y })
       setPicking(false)
     },
-    [image],
+    [image, matchPhotoColor],
   )
 
   const previewColor = useCallback((c: { hex: string } | null) => setPreview(c?.hex ?? null), [])
@@ -849,7 +875,10 @@ function PhotoWorkspace({ photo, onDeleted, railOpen, onRail, panelFolded, onPan
           tab={colorTab}
           onTab={(t) => { setColorTab(t); if (t !== 'match') setPicking(false) }}
           matchHex={matchHex}
-          onMatchHex={setMatchHex}
+          onMatchHex={(hex) => { setMatchHex(hex); if (photoPick && hex !== photoPick.raw && hex !== photoPick.adjusted) { setPhotoPick(null); setPickPoint(null) } }}
+          photoPick={photoPick}
+          adjustPick={adjustPick}
+          onAdjustPick={setAdjustPick}
           picking={picking}
           canPick={!!image}
           onPick={() => setPicking((p) => !p)}
@@ -919,6 +948,13 @@ function PhotoWorkspace({ photo, onDeleted, railOpen, onRail, panelFolded, onPan
           repicking={harmony.repicking}
           onRepick={(id, index) => { setIdeasAdding(null); harmony.setRepicking({ id, index }) }}
           onCancelRepick={() => harmony.setRepicking(null)}
+          onFindPaint={(hex, label, fromPhoto) => {
+            openPanel('colors')
+            setColorTab('match')
+            setPickPoint(null)
+            if (fromPhoto) matchPhotoColor(hex, label)
+            else { setPhotoPick(null); setMatchHex(hex) }
+          }}
           onClose={() => openPanel(null)}
         />
       )}

@@ -210,3 +210,11 @@
 @media (hover: hover) and (pointer: fine) {
   .families { flex-wrap: wrap; overflow-x: visible; }
 }
+
+/* A colour taken from the photo: as photographed vs corrected for the photo's light. */
+.match-from-photo { display: grid; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+.match-from-photo-head { font-weight: 600; font-size: 0.925rem; }
+.match-from-photo-pair { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 0.875rem; }
+.match-from-photo-pair > span { display: inline-flex; align-items: center; gap: 8px; }
+.pick-chip { flex: none; width: 28px; height: 28px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12); }
+.match-from-photo .switch { padding: 0; font-size: 0.925rem; }

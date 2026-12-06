@@ -129,8 +129,11 @@ Tap **Colors** in a room to open the picker:
   that family, e.g. green-leaning blues are warmer and violet-leaning blues cooler.
 - Open a color to see its LRV, hex, undertone and family, plus a paint-card strip of lighter and darker Behr
   colors in the same hue. **Find similar** sends it to Match.
-- **Match**: type any hex, or tap **Pick from photo** and tap the photo, to get the 5 closest Behr
-  colors ranked by CIEDE2000 (ΔE00), with a plain-language label.
+- **Match**: type any hex, or tap **Pick from photo** and tap the photo (or **Closest Behr paints** on a
+  furnishing color in Ideas), to get the 5 closest Behr
+  colors ranked by CIEDE2000 (ΔE00), with a plain-language label. Colors taken from the photo are
+  corrected for its exposure and light first (the inverse of how paint is rendered), so a wall in a
+  dim photo doesn't match a paint that's too dark; a switch shows the color as photographed instead.
 - **Saved**: favorites and recently viewed colors, shared by all rooms.
 
 Where the color data comes from and how it's checked: [scripts/README.md](scripts/README.md).
