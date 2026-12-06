@@ -26,4 +26,5 @@ export type LabMessage =
   | { type: 'stage'; stage: string; ms: number; detail?: string }
   | { type: 'device'; model: 'names' | 'outlines'; device: string }
   | { type: 'result'; regions: LabRegion[]; trim: TrimResult; pieces: number; pieceMap: Int32Array; kept: number; candidates: number }
+  | { type: 'working'; text: string }
   | { type: 'error'; error: string }

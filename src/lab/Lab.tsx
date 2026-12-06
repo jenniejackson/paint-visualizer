@@ -80,6 +80,8 @@ export function Lab() {
           } else if (m.type === 'stage') {
             setSteps((s) => ({ ...s, next: [...s.next, { stage: m.stage, ms: m.ms, detail: m.detail }] }))
             setStatus(`${m.stage}: done`)
+          } else if (m.type === 'working') {
+            setStatus(m.text)
           } else if (m.type === 'device') {
             setDevices((d) => ({ ...d, [m.model === 'names' ? 'New room model' : 'Outline model']: m.device }))
           } else if (m.type === 'result') {
