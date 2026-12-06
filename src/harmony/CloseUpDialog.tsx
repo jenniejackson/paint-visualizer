@@ -10,6 +10,7 @@ import { processPhoto } from '../workers/imageClient'
 import { boundsOf } from './geometry'
 import { colorsInPolygon, thumbBytes } from './sample'
 import { LabelPicker } from './LabelPicker'
+import { LinkError, imageFromClipboard, imageFromLink } from './fromLink'
 
 export interface CloseUpResult {
   label: string
@@ -36,7 +37,7 @@ export function CloseUpDialog({ open, onClose, onAdd }: { open: boolean; onClose
     if (!d) return
     if (open && !d.open) d.showModal()
     if (!open && d.open) d.close()
-    if (!open) { setImage(null); setPath([]); setError(null); setBusy(null) }
+    if (!open) { setImage(null); setPath([]); setError(null); setBusy(null); setLink('') }
   }, [open])
 
   // Draw the photo and the outline.
@@ -75,9 +76,22 @@ export function CloseUpDialog({ open, onClose, onAdd }: { open: boolean; onClose
     ctx.stroke()
   }, [image, path])
 
+  const [link, setLink] = useState('')
+  const fromSource = async (get: () => Promise<Blob>, busyText: string) => {
+    setError(null)
+    setBusy(busyText)
+    let blob: Blob
+    try { blob = await get() } catch (err) {
+      setError(err instanceof LinkError ? err.message : "That picture couldn't be opened.")
+      setBusy(null)
+      return
+    }
+    await choose(new File([blob], 'picture', { type: blob.type || 'image/png' }))
+  }
+
   const choose = async (file: File) => {
     setError(null)
-    setBusy('Opening the photo…')
+    setBusy('Opening the picture…')
     try {
       const decodable = await toDecodable(file)
       const processed = await processPhoto(decodable.blob, decodable.orientation)
@@ -92,7 +106,7 @@ export function CloseUpDialog({ open, onClose, onAdd }: { open: boolean; onClose
       setPath([])
     } catch (err) {
       console.error(err)
-      setError("This photo couldn't be opened. Try a JPEG, PNG or HEIC photo.")
+      setError("This picture couldn't be opened. Try a JPEG, PNG or HEIC picture.")
     } finally {
       setBusy(null)
     }
@@ -113,29 +127,47 @@ export function CloseUpDialog({ open, onClose, onAdd }: { open: boolean; onClose
   }
 
   return (
-    <dialog ref={ref} className="dialog closeup-dialog" aria-labelledby="closeup-title" onCancel={(e) => { e.preventDefault(); onClose() }}>
-      <h2 id="closeup-title">Add a close-up photo</h2>
+    <dialog ref={ref} className="dialog closeup-dialog" aria-labelledby="closeup-title" onCancel={(e) => { e.preventDefault(); onClose() }}
+      onPaste={(e) => {
+        if ((e.target as HTMLElement).tagName === 'INPUT') return
+        const file = [...e.clipboardData.files].find((f) => f.type.startsWith('image/'))
+        if (file) { e.preventDefault(); void choose(file) }
+      }}>
+      <h2 id="closeup-title">Add a picture</h2>
       <input ref={fileRef} type="file" accept="image/*,.heic,.heif" hidden
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void choose(f) }} />
       {!image ? (
         <div className="closeup-start">
-          <p>A close photo of something that stays in the room, like a tile sample, a sofa cushion or a cabinet door. Daylight works best.</p>
-          <button type="button" className="btn btn-primary" disabled={!!busy} onClick={() => fileRef.current?.click()}>{busy ?? 'Choose a photo'}</button>
+          <p>A picture of something in the room or that you'd like to add: furniture, art, a rug, bedding, a tile sample. A close photo in daylight, a screenshot or a shop picture all work.</p>
+          <div className="closeup-ways">
+            <button type="button" className="btn btn-primary" disabled={!!busy} onClick={() => fileRef.current?.click()}>Choose a picture</button>
+            <button type="button" className="btn" disabled={!!busy} onClick={() => void fromSource(imageFromClipboard, 'Pasting…')}>Paste picture</button>
+          </div>
+          <form className="closeup-link" onSubmit={(e) => { e.preventDefault(); if (link.trim()) void fromSource(() => imageFromLink(link), 'Loading the link…') }}>
+            <label htmlFor="closeup-link-input">Or a link to a picture</label>
+            <div className="closeup-link-row">
+              <input id="closeup-link-input" className="input" type="url" inputMode="url" placeholder="https://" value={link}
+                onChange={(e) => setLink(e.target.value)} autoComplete="off" enterKeyHint="go" />
+              <button type="submit" className="btn" disabled={!!busy || !link.trim()}>Load</button>
+            </div>
+            <p className="closeup-note">Some shops don't allow their pictures to be loaded from a link. If yours doesn't, copy the picture and tap Paste picture.</p>
+          </form>
+          {busy && <p className="dock-note" role="status">{busy}</p>}
         </div>
       ) : (
         <>
-          <p className="closeup-hint">Draw around the item with your finger or Apple Pencil, or leave it as is to use the whole photo.</p>
+          <p className="closeup-hint">Draw around the item with your finger or Apple Pencil, or leave it as is to use the whole picture. Plain white backgrounds are ignored.</p>
           <div className="closeup-stage">
-            <canvas ref={canvasRef} className="closeup-canvas" aria-label="Close-up photo. Draw around the item."
+            <canvas ref={canvasRef} className="closeup-canvas" aria-label="Picture. Draw around the item."
               onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); drawing.current = true; setPath([toImage(e)]) }}
               onPointerMove={(e) => { if (drawing.current) { const q = toImage(e); setPath((p) => [...p, q]) } }}
               onPointerUp={() => { drawing.current = false; setPath((p) => (p.length < 3 ? [] : [...p])) }}
               onPointerCancel={() => { drawing.current = false; setPath([]) }} />
           </div>
           <div className="add-row">
-            <span className="dock-note">{path.length >= 3 ? 'Using the outlined area' : 'Using the whole photo'}</span>
+            <span className="dock-note">{path.length >= 3 ? 'Using the outlined area' : 'Using the whole picture'}</span>
             {path.length > 0 && <button type="button" className="link-btn" onClick={() => setPath([])}>Clear outline</button>}
-            <button type="button" className="link-btn" onClick={() => fileRef.current?.click()}>Choose another photo</button>
+            <button type="button" className="link-btn" onClick={() => fileRef.current?.click()}>Choose another picture</button>
           </div>
           <LabelPicker value={label} onChange={setLabel} />
         </>

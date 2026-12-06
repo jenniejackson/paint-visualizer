@@ -56,6 +56,8 @@ export const SCHEME_TITLES: Record<Scheme, string> = {
 export interface Palette {
   id: string
   scheme: Scheme
+  /** Set for Surprise me palettes made for a mood. */
+  mood?: MoodId
   walls: CatalogColor
   trim: CatalogColor
   ceiling: CatalogColor
@@ -173,7 +175,12 @@ export function ceilingFor(catalog: Catalog, walls: CatalogColor, trim: CatalogC
     }, null, new Set([walls.code]))
     if (tint) return tint
   }
-  return trim.lrv > walls.lrv ? trim : walls
+  if (trim.lrv > walls.lrv) return trim
+  // Very light walls: a still lighter white with the same undertone, or the wall colour itself.
+  const lighter = current(catalog)
+    .filter((c) => c.lrv > walls.lrv && c.chroma < 6 && c.undertone.temperature !== (walls.undertone.temperature === 'warm' ? 'cool' : 'warm'))
+    .sort((a, b) => a.lrv - b.lrv)[0]
+  return lighter ?? walls
 }
 
 /** Door/Accent: deep, with strong contrast; the trim white when the walls are already dark. */
@@ -371,4 +378,137 @@ export function checkFit(paint: Lab, room: RoomProfile): Fit | null {
   if (p.C < 2.5) return { level: 'good', text: 'A true neutral with no undertone, so it goes with everything in your room.' }
   const main = p.C < 15 && pu.temperature !== 'neutral' ? mainSource(room, pu.temperature) : null
   return { level: 'good', text: main ? `Shares the ${pu.temperature} undertone of ${sourceOf(main)}.` : 'Nothing in your room clashes with it.' }
+}
+
+// ---------------------------------------------------------------- moods
+
+export type MoodId =
+  | 'moody' | 'earthy' | 'coastal' | 'airy' | 'cozy' | 'fresh' | 'warm-neutral' | 'soft-minimal' | 'jewel'
+  | 'scandinavian' | 'japandi' | 'cottage' | 'farmhouse' | 'traditional' | 'modern-organic' | 'mid-century' | 'seventies' | 'industrial' | 'eclectic' | 'maximalist'
+  | 'spanish-revival' | 'craftsman' | 'hollywood-regency' | 'california-modern' | 'desert'
+
+export type MoodGroup = 'feel' | 'style' | 'local'
+export const MOOD_GROUPS: { id: MoodGroup; label: string }[] = [
+  { id: 'feel', label: 'Moods' },
+  { id: 'style', label: 'Design styles' },
+  { id: 'local', label: 'Los Feliz and LA' },
+]
+
+interface Mood {
+  id: MoodId
+  label: string
+  group: MoodGroup
+  /** Wall lightness (LRV) and colourfulness (chroma) ranges. */
+  lrv: [number, number]
+  chroma: [number, number]
+  /** Hue centres (LCh degrees) the walls draw from; null = a neutral in the room's own undertone. */
+  hues: (number | null)[]
+  hueTol: number
+  /** Door/accent hues, when the style has signature door colours (otherwise the walls' other hues). */
+  doorHues?: number[]
+  doorChroma: number
+}
+
+/*
+ * Moods and styles for Surprise me. Each narrows the walls to a lightness,
+ * colourfulness and set of hues; the room still decides which of those hues
+ * fit (ones that echo or set off its main colour are favoured), and clashing
+ * undertones are never picked. Rough LCh hues: pink 10–20, red 25–35,
+ * terracotta 40–50, orange 55–70, gold/yellow 80–95, olive 100–115,
+ * green 125–155, teal 180–200, blue 230–260, navy 265, violet 300, plum 330.
+ */
+export const MOODS: Mood[] = [
+  // ----- moods
+  { id: 'moody', label: 'Moody', group: 'feel', lrv: [5, 28], chroma: [2, 22], hues: [255, 270, 150, 170, 195, 330, null], hueTol: 18, doorChroma: 10 },
+  { id: 'earthy', label: 'Earthy', group: 'feel', lrv: [22, 58], chroma: [8, 30], hues: [45, 60, 80, 105, 125, null], hueTol: 14, doorChroma: 18 },
+  { id: 'coastal', label: 'Coastal', group: 'feel', lrv: [50, 80], chroma: [4, 20], hues: [195, 215, 235, 250, 85, null], hueTol: 14, doorChroma: 14 },
+  { id: 'airy', label: 'Light and airy', group: 'feel', lrv: [72, 90], chroma: [1, 9], hues: [null, null, 85, 200, 250, 30], hueTol: 30, doorChroma: 6 },
+  { id: 'cozy', label: 'Cozy', group: 'feel', lrv: [38, 68], chroma: [5, 24], hues: [25, 45, 65, 80, null], hueTol: 14, doorChroma: 16 },
+  { id: 'fresh', label: 'Fresh', group: 'feel', lrv: [52, 80], chroma: [8, 28], hues: [120, 140, 160, 180], hueTol: 14, doorChroma: 16 },
+  { id: 'warm-neutral', label: 'Warm neutral', group: 'feel', lrv: [48, 78], chroma: [3, 10], hues: [65, 80, 90, null], hueTol: 16, doorChroma: 6 },
+  { id: 'soft-minimal', label: 'Soft minimal', group: 'feel', lrv: [70, 88], chroma: [0, 5], hues: [null, null, 85], hueTol: 30, doorChroma: 3 },
+  { id: 'jewel', label: 'Jewel tones', group: 'feel', lrv: [5, 30], chroma: [16, 50], hues: [155, 185, 265, 300, 20], hueTol: 16, doorHues: [85, 30], doorChroma: 30 },
+  // ----- design styles
+  { id: 'scandinavian', label: 'Scandinavian', group: 'style', lrv: [72, 90], chroma: [0, 6], hues: [null, null, 220, 200], hueTol: 25, doorHues: [230, 200], doorChroma: 6 },
+  { id: 'japandi', label: 'Japandi', group: 'style', lrv: [45, 78], chroma: [3, 12], hues: [75, 90, 110, null], hueTol: 14, doorHues: [70, 60], doorChroma: 5 },
+  { id: 'cottage', label: 'Cottage', group: 'style', lrv: [55, 82], chroma: [6, 22], hues: [20, 130, 240, 88], hueTol: 14, doorChroma: 14 },
+  { id: 'farmhouse', label: 'Farmhouse', group: 'style', lrv: [65, 88], chroma: [1, 8], hues: [null, 85, 200], hueTol: 20, doorHues: [250, 80], doorChroma: 2 },
+  { id: 'traditional', label: 'Traditional', group: 'style', lrv: [40, 75], chroma: [4, 18], hues: [85, 130, 230, null], hueTol: 14, doorHues: [150, 260, 25], doorChroma: 14 },
+  { id: 'modern-organic', label: 'Modern organic', group: 'style', lrv: [50, 80], chroma: [3, 14], hues: [70, 85, 110, null], hueTol: 14, doorHues: [60, 110], doorChroma: 10 },
+  { id: 'mid-century', label: 'Mid-century modern', group: 'style', lrv: [35, 70], chroma: [12, 40], hues: [60, 85, 180, 120], hueTol: 14, doorChroma: 30 },
+  { id: 'seventies', label: '70s', group: 'style', lrv: [30, 60], chroma: [15, 40], hues: [50, 80, 112, 30], hueTol: 14, doorChroma: 25 },
+  { id: 'industrial', label: 'Industrial', group: 'style', lrv: [15, 55], chroma: [0, 8], hues: [null, null, 235, 60], hueTol: 25, doorHues: [55, 240], doorChroma: 5 },
+  { id: 'eclectic', label: 'Eclectic', group: 'style', lrv: [30, 70], chroma: [10, 35], hues: [30, 90, 170, 220, 330], hueTol: 16, doorChroma: 28 },
+  { id: 'maximalist', label: 'Maximalist', group: 'style', lrv: [12, 55], chroma: [20, 50], hues: [10, 40, 160, 190, 265, 300], hueTol: 14, doorChroma: 35 },
+  // ----- Los Feliz and LA: the neighbourhood's 1920s Spanish and Craftsman homes, Hollywood glamour,
+  // mid-century hillside houses and the dry-hills palette of Griffith Park.
+  { id: 'spanish-revival', label: 'Spanish Colonial Revival', group: 'local', lrv: [65, 88], chroma: [3, 14], hues: [80, 70, 88, null], hueTol: 14, doorHues: [40, 25, 150], doorChroma: 25 },
+  { id: 'craftsman', label: 'California Craftsman', group: 'local', lrv: [25, 60], chroma: [8, 26], hues: [100, 60, 35, 195, 120], hueTol: 14, doorHues: [35, 100], doorChroma: 20 },
+  { id: 'hollywood-regency', label: 'Hollywood Regency', group: 'local', lrv: [8, 72], chroma: [8, 40], hues: [15, 160, 250, null], hueTol: 14, doorHues: [255, 160, 0], doorChroma: 4 },
+  { id: 'california-modern', label: 'California modern', group: 'local', lrv: [68, 88], chroma: [2, 9], hues: [null, 85, 75], hueTol: 18, doorHues: [45, 190, 88], doorChroma: 35 },
+  { id: 'desert', label: 'California desert', group: 'local', lrv: [40, 75], chroma: [8, 26], hues: [40, 60, 110, 25], hueTol: 14, doorHues: [40, 115], doorChroma: 20 },
+]
+
+export const moodById = (id: MoodId) => MOODS.find((m) => m.id === id)!
+
+/** How well a hue suits the room: echoing or setting off its main colour is favoured. */
+function hueAffinity(hue: number, room: RoomProfile): number {
+  if (!room.accent) return 1
+  const g = gap(hue, room.accent.lch.h)
+  return g < 40 ? 2.5 : g > 150 ? 2 : Math.abs(g - 120) < 20 ? 1.3 : 0.6
+}
+
+function weighted<T>(items: T[], weights: number[], rand: Rand): T {
+  let r = rand() * weights.reduce((a, b) => a + b, 0)
+  for (let i = 0; i < items.length; i++) { r -= weights[i]; if (r <= 0) return items[i] }
+  return items[items.length - 1]
+}
+
+const SCHEME_FOR_RELATION = (hue: number | null, room: RoomProfile): Scheme => {
+  if (hue === null || !room.accent) return 'neutral'
+  const g = gap(hue, room.accent.lch.h)
+  return g < 20 ? 'monochromatic' : g < 60 ? 'analogous' : g > 150 ? 'complementary' : 'triadic'
+}
+
+/** A Surprise me palette in a mood, still chosen to suit the room. */
+export function moodPalette(catalog: Catalog, room: RoomProfile, moodId: MoodId, rand: Rand, avoid: Set<string>): Palette | null {
+  const mood = moodById(moodId)
+  const skip = new Set(avoid)
+  const temps: Temperature[] = room.temperature === 'neutral' ? ['neutral', 'warm', 'cool'] : [room.temperature, 'neutral']
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const center = weighted(mood.hues, mood.hues.map((h) => (h === null ? 1.2 : hueAffinity(h, room))), rand)
+    const neutral = center === null
+    const ref = neutral ? room.undertoneHue : center
+    const [lo, hi] = mood.lrv
+    const walls = pick(catalog, {
+      hue: ref, hueTol: neutral ? 40 : mood.hueTol,
+      cMin: neutral ? Math.min(mood.chroma[0], ref === null ? 0 : 1.5) : mood.chroma[0],
+      cMax: neutral ? Math.min(mood.chroma[1], 8) : mood.chroma[1],
+      cIdeal: neutral ? 3 : mood.chroma[0] + rand() * (mood.chroma[1] - mood.chroma[0]),
+      lrvMin: lo, lrvMax: hi, lrvIdeal: lo + rand() * (hi - lo),
+      temps: neutral ? temps : undefined,
+    }, rand, skip, 8)
+    if (!walls) continue
+    if (checkFit(walls.lab, room)?.level === 'clash') { skip.add(walls.code); continue }
+    // The door picks up the room's main colour when there is one, otherwise another of the mood's hues.
+    const others = mood.doorHues ?? mood.hues.filter((h): h is number => h !== null && h !== center)
+    const doorHue = room.accent && rand() < (mood.doorHues ? 0.35 : 0.6) ? room.accent.lch.h : others.length ? others[Math.floor(rand() * others.length)] : ref
+    const scheme = SCHEME_FOR_RELATION(neutral ? null : walls.hue, room)
+    const p = finish(catalog, scheme, walls, doorHue, mood.doorChroma, moodWhy(mood, walls, room), rand)
+    return { ...p, id: `${mood.id}:${p.id}`, mood: mood.id }
+  }
+  return null
+}
+
+function moodWhy(mood: Mood, walls: CatalogColor, room: RoomProfile): string {
+  const name = describeColor(walls.lab).name
+  const a = room.accent
+  if (a && walls.chroma >= 4) {
+    const g = gap(walls.hue, a.lch.h)
+    if (g < 40) return `${mood.label}: a ${name} that picks up the ${a.name} of ${sourceOf(a)}.`
+    if (g > 150) return `${mood.label}: a ${name} that sets off the ${a.name} of ${sourceOf(a)}.`
+  }
+  const main = mainSource(room, walls.undertone.temperature)
+  if (main && walls.undertone.temperature !== 'neutral') return `${mood.label}: a ${name} with the same ${walls.undertone.temperature} undertone as ${sourceOf(main)}.`
+  return room.swatches.length ? `${mood.label}: a ${name} that sits easily with what's in your room.` : `${mood.label}: a ${name}. Add your floor or furniture and the ideas will suit them.`
 }

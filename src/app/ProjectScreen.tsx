@@ -864,6 +864,8 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           onSurprise={surpriseMe}
           surpriseStep={harmony.surpriseStep}
           onSurpriseStep={stepSurprise}
+          mood={harmony.mood}
+          onMood={harmony.setMood}
           floorHex={harmony.floorHex}
           adding={ideasAdding}
           onStartAdd={() => { harmony.setRepicking(null); setIdeasAdding({ label: 'Sofa' }) }}

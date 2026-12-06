@@ -1,4 +1,4 @@
-export const ELEMENT_LABELS = ['Floor', 'Rug', 'Sofa', 'Chair', 'Cabinets', 'Countertop', 'Tile', 'Backsplash', 'Curtains', 'Bedding', 'Table', 'Artwork']
+export const ELEMENT_LABELS = ['Floor', 'Rug', 'Sofa', 'Chair', 'Cabinets', 'Countertop', 'Tile', 'Backsplash', 'Curtains', 'Bedding', 'Pillows', 'Table', 'Artwork']
 
 /** Quick choices for what a fixed element is. */
 export function LabelPicker({ value, onChange }: { value: string; onChange: (l: string) => void }) {

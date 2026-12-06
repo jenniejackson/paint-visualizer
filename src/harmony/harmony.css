@@ -112,3 +112,19 @@
 .closeup-stage { display: grid; place-items: center; background: var(--stage); border-radius: 10px; overflow: hidden; }
 .closeup-canvas { display: block; max-width: 100%; max-height: 52dvh; touch-action: none; cursor: crosshair; }
 .closeup-error { color: var(--danger); font-size: 0.9rem; }
+
+/* Moods for Surprise me */
+.moods { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.moods summary { min-height: var(--tap); display: flex; align-items: center; gap: 6px; padding: 0 12px; cursor: pointer; font-size: 0.925rem; }
+.moods summary strong { color: var(--accent); }
+.mood-groups { display: grid; gap: 12px; padding: 4px 12px 12px; }
+.mood-group { display: grid; gap: 6px; }
+.mood-group-label { font-size: 0.8rem; color: var(--muted); }
+
+/* Adding a picture */
+.closeup-ways { display: flex; flex-wrap: wrap; gap: 8px; }
+.closeup-link { display: grid; gap: 6px; width: 100%; }
+.closeup-link label { font-size: 0.9rem; font-weight: 600; }
+.closeup-link-row { display: flex; gap: 8px; }
+.closeup-link-row .input { flex: 1; min-width: 0; }
+.closeup-note { font-size: 0.8rem; color: var(--muted); }

@@ -10,7 +10,7 @@ import { hexToLab } from '../color/lab'
 import { IconBack, IconClose, IconDice, IconForward, IconPhoto, IconPlus, IconWand } from '../ui/icons'
 import { useObjectUrl } from '../ui/useObjectUrl'
 import { RoomSketch } from './RoomSketch'
-import { SCHEME_TITLES, type Palette } from './palettes'
+import { MOODS, MOOD_GROUPS, SCHEME_TITLES, moodById, type MoodId, type Palette } from './palettes'
 import { CloseUpDialog, type CloseUpResult } from './CloseUpDialog'
 import { LabelPicker } from './LabelPicker'
 
@@ -36,6 +36,8 @@ interface Props {
   /** Position in this visit's surprises (index -1 when none yet). */
   surpriseStep: { index: number; count: number }
   onSurpriseStep: (dir: -1 | 1) => void
+  mood: MoodId | null
+  onMood: (m: MoodId | null) => void
   floorHex?: string
   /** Picking a fixed element from the room photo with Select. */
   adding: { label: string } | null
@@ -67,6 +69,24 @@ export function HarmonyPanel(p: Props) {
       </div>
       <div className="panel-body">
         <div className="surprise">
+          <details className="moods" open={p.mood !== null || undefined}>
+            <summary>Mood or style: <strong>{p.mood ? moodById(p.mood).label : 'Any'}</strong></summary>
+            <div className="mood-groups">
+              <div className="label-chips" role="group" aria-label="Any mood">
+                <button type="button" aria-pressed={p.mood === null} onClick={() => p.onMood(null)}>Any</button>
+              </div>
+              {MOOD_GROUPS.map((g) => (
+                <div key={g.id} className="mood-group" role="group" aria-labelledby={`mood-${g.id}`}>
+                  <span id={`mood-${g.id}`} className="mood-group-label">{g.label}</span>
+                  <div className="label-chips">
+                    {MOODS.filter((m) => m.group === g.id).map((m) => (
+                      <button key={m.id} type="button" aria-pressed={p.mood === m.id} onClick={() => p.onMood(m.id)}>{m.label}</button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </details>
           <div className="surprise-row">
             {p.surpriseStep.count > 1 && (
               <button type="button" className="btn surprise-step" aria-label="Back to the previous surprise" title="Previous surprise"
@@ -96,8 +116,8 @@ export function HarmonyPanel(p: Props) {
         </div>
 
         <section className="ideas-section" aria-labelledby="room-colors-title">
-          <h3 id="room-colors-title" className="ideas-heading">What stays in the room</h3>
-          <p className="paint-intro">Floors, cabinets, furniture and tile. Palettes are picked to suit these colors.</p>
+          <h3 id="room-colors-title" className="ideas-heading">What's in your room</h3>
+          <p className="paint-intro">Floors, cabinets and furniture in the photo, plus pictures of art, rugs, bedding or anything you plan to add. Palettes and surprises are picked to suit these colors.</p>
           {p.detect.show && (
             <button type="button" className="btn detect-btn" disabled={p.detect.running} onClick={p.detect.onClick}>
               <IconWand width={20} height={20} /> {p.detect.running ? 'Finding floor and cabinets…' : 'Find the floor and cabinets automatically'}
@@ -132,7 +152,7 @@ export function HarmonyPanel(p: Props) {
           ) : (
             <div className="add-actions">
               <button type="button" className="btn" onClick={p.onStartAdd}><IconPlus width={18} height={18} /> Tap something in the photo</button>
-              <button type="button" className="btn" onClick={() => setCloseUp(true)}><IconPhoto width={18} height={18} /> Add a close-up photo</button>
+              <button type="button" className="btn" onClick={() => setCloseUp(true)}><IconPhoto width={18} height={18} /> Add a picture of furniture, art or a rug</button>
             </div>
           )}
         </section>
@@ -177,7 +197,7 @@ function ElementRow({ element: e, repicking, onRemove, onRemoveSwatch, onRepick,
         {url && <img className="element-thumb" src={url} alt="" />}
         <span className="element-text">
           <span className="element-name">{e.label}</span>
-          <span className="element-meta">{e.source === 'detected' ? 'Found in the photo' : e.source === 'closeup' ? 'Close-up photo' : 'Picked in the photo'}</span>
+          <span className="element-meta">{e.source === 'detected' ? 'Found in the photo' : e.source === 'closeup' ? 'Added picture' : 'Picked in the photo'}</span>
         </span>
         <button type="button" className="icon-btn" aria-label={`Remove ${e.label}`} onClick={onRemove}><IconClose width={18} height={18} /></button>
       </div>
@@ -219,10 +239,10 @@ function PaletteCard({ palette, floorHex, applied, onApply, canUndo, onUndo, lab
   label?: string
 }) {
   return (
-    <article className={applied ? 'palette applied' : 'palette'} aria-label={`${label ?? SCHEME_TITLES[palette.scheme]} palette`}>
+    <article className={applied ? 'palette applied' : 'palette'} aria-label={`${label ?? kindOf(palette)} palette`}>
       <RoomSketch className="palette-sketch" walls={palette.walls.hex} trim={palette.trim.hex} ceiling={palette.ceiling.hex} door={palette.door.hex} floor={floorHex} />
       <div className="palette-head">
-        <h4 className="palette-title">{label ? <>{label}: {SCHEME_TITLES[palette.scheme].toLowerCase()}</> : SCHEME_TITLES[palette.scheme]}</h4>
+        <h4 className="palette-title">{label ? <>{label}: {kindOf(palette).toLowerCase()}</> : kindOf(palette)}</h4>
         <p className="palette-why">{palette.why}</p>
       </div>
       <dl className="palette-roles">
@@ -237,6 +257,8 @@ function PaletteCard({ palette, floorHex, applied, onApply, canUndo, onUndo, lab
     </article>
   )
 }
+
+const kindOf = (p: Palette) => (p.mood ? moodById(p.mood).label : SCHEME_TITLES[p.scheme])
 
 function Role({ role, color }: { role: string; color: CatalogColor }) {
   return (

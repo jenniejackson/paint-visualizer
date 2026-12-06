@@ -87,7 +87,11 @@ has Walls, Trim (a white matching the walls' undertone, clearly lighter), Ceilin
 Door/Accent (at least 25 LRV from the walls). Walls that clash with the room's undertones are never suggested.
 **Use this palette** sets Walls, Trim, Ceiling and Doors (and any surface named "accent"); **Undo** puts back the colors
 from before. **Surprise me** (in Ideas and under the photo) picks a random scheme, lightness and nearby Behr color each
-tap, never repeating the last 20 wall colors. When choosing a color by hand, the color's details show whether it
+tap, never repeating the last 20 wall colors. Back and Forward step through this visit's surprises. A mood or style
+(Moody, Earthy, Coastal, Japandi, Mid-century modern, and Los Feliz/LA styles such as Spanish Colonial Revival and
+California Craftsman; see `MOODS`) narrows the walls' lightness, colorfulness and hues, while the room still picks which
+of those hues fit. Pictures of furniture, art, rugs or bedding can be chosen, pasted, or loaded from an image link
+(links only work when the other site allows it; otherwise copy and paste the picture). When choosing a color by hand, the color's details show whether it
 works with the room.
 
 ### Behr colors
