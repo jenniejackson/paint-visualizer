@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import Dexie from 'dexie'
 import { PaintDB } from '../src/projects/db'
-import { makeRepo } from '../src/projects/repo'
+import { MAX_RECENTS, makeRepo } from '../src/projects/repo'
 
 let db: PaintDB
 let repo: ReturnType<typeof makeRepo>
@@ -94,5 +94,29 @@ describe('upgrade from v1', () => {
     expect(await r.getWhiteBalance('p1')).toEqual({ mode: 'auto', gains: [1.2, 1, 0.8], enabled: true })
     expect(await r.getWhiteBalance('p2')).toBeUndefined()
     v2.close()
+  })
+})
+
+describe('favourite and recent colours', () => {
+  it('toggles favourites, newest first', async () => {
+    expect(await repo.toggleFavorite('PPU18-10')).toBe(true)
+    await new Promise((r) => setTimeout(r, 2))
+    await repo.toggleFavorite('12')
+    expect(await repo.listFavorites()).toEqual(['12', 'PPU18-10'])
+    expect(await repo.toggleFavorite('PPU18-10')).toBe(false)
+    expect(await repo.listFavorites()).toEqual(['12'])
+  })
+
+  it('keeps recents unique, newest first, capped', async () => {
+    for (let i = 0; i < MAX_RECENTS + 5; i++) {
+      await repo.addRecent(`C${i}`)
+      await new Promise((r) => setTimeout(r, 1))
+    }
+    await repo.addRecent('C10')
+    const list = await repo.listRecents()
+    expect(list.length).toBe(MAX_RECENTS)
+    expect(list[0]).toBe('C10')
+    expect(new Set(list).size).toBe(list.length)
+    expect(list).not.toContain('C0')
   })
 })

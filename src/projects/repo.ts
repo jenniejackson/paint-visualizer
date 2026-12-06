@@ -1,6 +1,9 @@
 /** Project and photo operations. All writes bump the project's `updatedAt` (autosave). */
 import { db as defaultDb, type PaintDB, type Photo, type Project, type WhiteBalance } from './db'
 
+/** How many recently used colours to keep. */
+export const MAX_RECENTS = 24
+
 export function newId(): string {
   return crypto.randomUUID()
 }
@@ -70,6 +73,40 @@ export function makeRepo(db: PaintDB) {
         await db.photoSettings.put({ photoId, whiteBalance: wb })
         await touch(photo.projectId)
       })
+    },
+
+    async toggleFavorite(code: string): Promise<boolean> {
+      return db.transaction('rw', db.favorites, async () => {
+        if (await db.favorites.get(code)) {
+          await db.favorites.delete(code)
+          return false
+        }
+        await db.favorites.put({ code, addedAt: Date.now() })
+        return true
+      })
+    },
+
+    /** Newest first. */
+    listFavorites(): Promise<string[]> {
+      return db.favorites.orderBy('addedAt').reverse().toArray().then((r) => r.map((f) => f.code))
+    },
+
+    /** Record that a colour was used; keeps the newest MAX_RECENTS. */
+    async addRecent(code: string): Promise<void> {
+      await db.transaction('rw', db.recents, async () => {
+        await db.recents.put({ code, usedAt: Date.now() })
+        const extra = (await db.recents.count()) - MAX_RECENTS
+        if (extra > 0) await db.recents.orderBy('usedAt').limit(extra).delete()
+      })
+    },
+
+    /** Newest first. */
+    listRecents(): Promise<string[]> {
+      return db.recents.orderBy('usedAt').reverse().toArray().then((r) => r.map((f) => f.code))
+    },
+
+    clearRecents(): Promise<void> {
+      return db.recents.clear()
     },
 
     async deletePhoto(photoId: string): Promise<void> {

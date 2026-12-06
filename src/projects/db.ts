@@ -62,10 +62,24 @@ export interface PhotoSettings {
   whiteBalance?: WhiteBalance
 }
 
+/** A favourite Behr colour (shared by all rooms). */
+export interface FavoriteColor {
+  code: string
+  addedAt: number
+}
+
+/** A recently used Behr colour (shared by all rooms). */
+export interface RecentColor {
+  code: string
+  usedAt: number
+}
+
 export class PaintDB extends Dexie {
   projects!: EntityTable<Project, 'id'>
   photos!: EntityTable<Photo, 'id'>
   photoSettings!: EntityTable<PhotoSettings, 'photoId'>
+  favorites!: EntityTable<FavoriteColor, 'code'>
+  recents!: EntityTable<RecentColor, 'code'>
 
   constructor(name = 'paint-visualizer') {
     super(name)
@@ -84,6 +98,11 @@ export class PaintDB extends Dexie {
         })
         if (settings.length) await tx.table<PhotoSettings>('photoSettings').bulkPut(settings)
       })
+    // v3: favourite and recent Behr colours (shared by all rooms).
+    this.version(3).stores({
+      favorites: 'code, addedAt',
+      recents: 'code, usedAt',
+    })
   }
 }
 

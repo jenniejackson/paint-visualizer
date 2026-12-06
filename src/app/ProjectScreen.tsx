@@ -9,7 +9,10 @@ import type { Point } from '../viewer/transform'
 import { gainsFromSample, grayWorldGains } from '../color/whiteBalance'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { PhotoTip } from '../ui/PhotoTip'
-import { IconBack, IconDrop, IconFit, IconMinus, IconPlus, IconTrash } from '../ui/icons'
+import { IconBack, IconDrop, IconFit, IconMinus, IconPlus, IconSwatches, IconTrash } from '../ui/icons'
+import { ColorPanel, type ColorTab } from '../colors/ColorPanel'
+import { sampleAverage } from '../color/sample'
+import { rgbToHex } from '../color/lab'
 import { useObjectUrl } from '../ui/useObjectUrl'
 import { navigate } from './router'
 import { WhiteBalancePanel } from './WhiteBalancePanel'
@@ -92,6 +95,9 @@ function PhotoThumb({ photo, active, onSelect }: { photo: Photo; active: boolean
   )
 }
 
+/** Colour panel state that carries over when switching photos in a room. */
+let colorUi: { open: boolean; tab: ColorTab; hex: string } = { open: false, tab: 'browse', hex: '' }
+
 function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => void }) {
   // `undefined` while loading; `{ wb: undefined }` once loaded if the step hasn't been done yet.
   const wbRow = useLiveQuery(async () => ({ wb: await repo.getWhiteBalance(photo.id) }), [photo.id])
@@ -108,11 +114,38 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
   const wbOpen = wbOpenState ?? wbStepPending
   const [wbMessage, setWbMessage] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [colorsOpenState, setColorsOpen] = useState(colorUi.open)
+  // The white-balance step (e.g. for a new photo) takes the space while it's open.
+  const colorsOpen = colorsOpenState && !wbOpen
+  const [colorTab, setColorTab] = useState<ColorTab>(colorUi.tab)
+  const [matchHex, setMatchHex] = useState(colorUi.hex)
+  const [picking, setPicking] = useState(false)
+  const [pickPoint, setPickPoint] = useState<Point | null>(null)
+  useEffect(() => { colorUi = { open: colorsOpenState, tab: colorTab, hex: matchHex } }, [colorsOpenState, colorTab, matchHex])
 
-  const sampling = wbOpen
+  const openColors = () => { setWbOpen(false); setColorsOpen(true) }
+  const pickColor = useCallback(
+    (p: Point) => {
+      if (!image) return
+      const ctx = image.display.getContext('2d', { willReadFrequently: true })
+      const r = 2, x0 = Math.floor(p.x) - r, y0 = Math.floor(p.y) - r
+      if (!ctx || p.x < 0 || p.y < 0 || p.x >= image.display.width || p.y >= image.display.height) return
+      // Read only the small area around the tap from the photo as shown (with any white-balance correction).
+      const patch = ctx.getImageData(x0, y0, 2 * r + 1, 2 * r + 1)
+      const rgb = sampleAverage({ width: patch.width, height: patch.height, data: patch.data }, r, r, r)
+      if (!rgb) return
+      setMatchHex(rgbToHex(rgb))
+      setPickPoint({ x: p.x, y: p.y })
+      setPicking(false)
+    },
+    [image],
+  )
+
+  const sampling = wbOpen || picking
   const onTap = useCallback(
     (p: Point) => {
       if (!image) return
+      if (picking) return pickColor(p)
       if (p.x < 0 || p.y < 0 || p.x >= image.base.width || p.y >= image.base.height) {
         setWbMessage(SAMPLE_MESSAGES.empty)
         return
@@ -125,11 +158,25 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       setWbMessage(null)
       void repo.setWhiteBalance(photo.id, { mode: 'sample', gains: res.gains, enabled: true, samplePoint: { x: p.x, y: p.y } })
     },
-    [image, photo.id],
+    [image, photo.id, picking, pickColor],
   )
 
   const drawOverlay = useCallback(
     (ctx: CanvasRenderingContext2D, _v: unknown, toScreen: (p: Point) => Point) => {
+      if (colorsOpen && colorTab === 'match' && pickPoint && !wbOpen) {
+        const s = toScreen(pickPoint)
+        ctx.lineWidth = 3
+        ctx.fillStyle = matchHex
+        ctx.strokeStyle = '#fff'
+        ctx.beginPath(); ctx.arc(s.x, s.y - 30, 16, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+        ctx.lineWidth = 1.5
+        ctx.strokeStyle = 'rgba(0,0,0,0.55)'
+        ctx.beginPath(); ctx.arc(s.x, s.y - 30, 17.5, 0, Math.PI * 2); ctx.stroke()
+        ctx.beginPath(); ctx.arc(s.x, s.y, 4, 0, Math.PI * 2); ctx.stroke()
+        ctx.strokeStyle = '#fff'
+        ctx.beginPath(); ctx.arc(s.x, s.y, 2.5, 0, Math.PI * 2); ctx.stroke()
+        return
+      }
       if (!wbOpen || !wb || wb.mode !== 'sample' || !wb.samplePoint) return
       const s = toScreen(wb.samplePoint)
       ctx.lineWidth = 2
@@ -138,7 +185,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       ctx.strokeStyle = '#fff'
       ctx.beginPath(); ctx.arc(s.x, s.y, 9, 0, Math.PI * 2); ctx.stroke()
     },
-    [wbOpen, wb],
+    [wbOpen, wb, colorsOpen, colorTab, pickPoint, matchHex],
   )
 
   const wbApplied = wb && wb.mode !== 'none'
@@ -163,14 +210,19 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
             </label>
           )}
           {!wbOpen && (
-            <button type="button" className="btn" onClick={() => { setWbMessage(null); setWbOpen(true) }}>
+            <button type="button" className="btn" onClick={() => { setWbMessage(null); setPicking(false); setColorsOpen(false); setWbOpen(true) }}>
               <IconDrop /> White balance
             </button>
           )}
+          <button type="button" className={colorsOpen ? 'btn btn-primary' : 'btn'} aria-pressed={colorsOpen}
+            onClick={() => (colorsOpen ? (setColorsOpen(false), setPicking(false)) : openColors())}>
+            <IconSwatches /> Colors
+          </button>
           <button type="button" className="icon-btn" aria-label="Delete photo" onClick={() => setConfirmDelete(true)}><IconTrash /></button>
         </div>
       </div>
 
+      <div className="work-area">
       <div className="stage">
         <Viewer
           ref={viewer}
@@ -184,6 +236,21 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
         />
         {!image && !error && <div className="stage-status" role="status">Loading photo…</div>}
         {error && <div className="stage-status error" role="alert">{error}</div>}
+        {picking && <div className="stage-hint" role="status">Tap the photo to pick a color</div>}
+      </div>
+
+      {colorsOpen && (
+        <ColorPanel
+          tab={colorTab}
+          onTab={(t) => { setColorTab(t); if (t !== 'match') setPicking(false) }}
+          matchHex={matchHex}
+          onMatchHex={setMatchHex}
+          picking={picking}
+          canPick={!!image}
+          onPick={() => setPicking((p) => !p)}
+          onClose={() => { setColorsOpen(false); setPicking(false) }}
+        />
+      )}
       </div>
 
       {wbOpen && (
