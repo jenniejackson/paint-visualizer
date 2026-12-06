@@ -135,7 +135,7 @@
 .split-label.before { right: 10px; }
 .split-label.after { left: 10px; }
 /* Keep the top-right buttons clear of the "After" label. */
-.stage:has(.split) .compare-buttons { top: 52px; }
+
 
 /*
  * Detected surfaces. Rows read like a map legend: each key is the same tint
@@ -224,3 +224,28 @@
 .lighting-stops button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 .lighting-desc { font-weight: 600; font-size: 0.925rem; }
 .lighting-note { font-size: 0.8rem; color: var(--muted); }
+
+/*
+ * Tool bars are docked below the photo rather than floating over it, so every
+ * part of the photo stays reachable for editing.
+ */
+.stage { display: flex; flex-direction: column; }
+.stage-view { position: relative; flex: 1; min-height: 0; }
+.photo-bar {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 6px 8px; background: var(--surface); border-top: 1px solid var(--border);
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.photo-bar .tool-dock {
+  position: static; transform: none; width: auto; max-width: none; flex: 1 1 100%;
+  padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+}
+.photo-bar .dock-options { border-top: 0; padding-top: 0; }
+.stage-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.photo-bar .stage-btn {
+  min-height: var(--tap); background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+}
+.photo-bar .stage-btn[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); box-shadow: none; }
+/* The lighting card opens upward from the bar. */
+.photo-bar .lighting-pop { top: auto; bottom: calc(100% + 8px); }
+@media (min-width: 1100px) { .photo-bar .tool-dock { flex-basis: 480px; } }

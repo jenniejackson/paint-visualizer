@@ -4,7 +4,7 @@
  * contact sheet so the difference reads at a glance.
  */
 /* At the top of the photo: clutter is mostly on the floor, at the bottom. */
-.tool-dock.cleanup-dock { top: 10px; bottom: auto; }
+
 .cleanup-dock .dock-remove { margin-left: auto; min-height: 50px; padding: 0 20px; }
 .cleanup-dock .dock-options { justify-content: flex-start; }
 

@@ -421,6 +421,31 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
     return () => clearTimeout(t)
   }, [pencilHint])
 
+  // Drawing-app gestures while using Apple Pencil: double-tap with a finger switches brush and eraser,
+  // a two-finger tap undoes and a three-finger tap redoes. A short note confirms what happened.
+  const [gestureHint, setGestureHint] = useState<string | null>(null)
+  useEffect(() => {
+    if (!gestureHint) return
+    const t = setTimeout(() => setGestureHint(null), 1200)
+    return () => clearTimeout(t)
+  }, [gestureHint])
+  const toggleEraser = useCallback(() => {
+    if (cleanBrushing) {
+      const next = cleanupTool === 'erase' ? 'brush' : 'erase'
+      setCleanupTool(next)
+      setGestureHint(next === 'erase' ? 'Eraser' : 'Brush')
+    } else {
+      const next = tool === 'erase' ? 'brush' : 'erase'
+      setTool(next)
+      setGestureHint(next === 'erase' ? 'Eraser' : 'Brush')
+    }
+  }, [cleanBrushing, cleanupTool, tool])
+  const multiTap = useCallback((fingers: number) => {
+    if (!paint) return
+    if (fingers === 2) { if (paint.canUndo) { paint.undo(); setGestureHint('Undo') } }
+    else if (paint.canRedo) { paint.redo(); setGestureHint('Redo') }
+  }, [paint])
+
   const onHover = useCallback((p: Point | null, scale: number) => {
     hover.current = p ? { p, scale } : null
     viewer.current?.redraw()
@@ -597,6 +622,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
 
       <div className="work-area">
       <div className="stage">
+      <div className="stage-view">
         <Viewer
           ref={viewer}
           source={source}
@@ -604,6 +630,8 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           version={(image?.version ?? 0) * 1000 + (after ? 1 : 0)}
           onTap={sampling || shaping || selectingTool || cleanSelecting || fixing ? onTap : undefined}
           pointerTool={pointerTool}
+          onDoubleTap={brushing ? toggleEraser : undefined}
+          onMultiTap={editing ? multiTap : undefined}
           onHover={brushing ? onHover : undefined}
           beforeSource={before}
           split={compare && !showBefore && hasPaint ? split : null}
@@ -621,70 +649,77 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           label={`Photo: ${photo.name}`}
         />
         {compare && hasPaint && !showBefore && <SplitDivider split={split} onSplit={setSplit} />}
-        {image && !wbOpen && !cleaning && (
-          <div className="compare-buttons">
-            <LightingControl index={lightIndex} onIndex={setLightIndex} />
-            {hasPaint && <CompareButtons compare={compare} onCompare={setCompare} onHold={setHoldBefore} />}
-          </div>
-        )}
         {showBefore && <div className="stage-hint" role="status">Before</div>}
         {holdOriginal && <div className="stage-hint stage-hint-low" role="status">Original photo</div>}
-        {cleaning && (
-          <CleanupDock
-            tool={cleanupTool}
-            onTool={setCleanupTool}
-            size={brush}
-            onSize={setBrush}
-            include={selectInclude}
-            onInclude={setSelectInclude}
-            points={select.points.length}
-            selectStatus={cleanSelecting ? selectStatusText : null}
-            hasMarks={cleanup.hasMarks}
-            removing={cleanup.removing}
-            onKeep={() => { cleanup.keepSelection(); clearSelection(); setSelectInclude(true) }}
-            onClear={() => { cleanup.clearMarks(); clearSelection(); setSelectInclude(true) }}
-            onRemove={() => void cleanup.remove()}
-          />
-        )}
         {!image && !error && <div className="stage-status" role="status">Loading photo…</div>}
         {error && <div className="stage-status error" role="alert">{error}</div>}
         {paint?.error && <div className="stage-status error" role="alert">{paint.error}</div>}
         {picking && <div className="stage-hint" role="status">Tap the photo to pick a color</div>}
-        {pencilHint && <div className="stage-hint" role="status">Apple Pencil paints; fingers move the photo</div>}
+        {pencilHint && !gestureHint && <div className="stage-hint" role="status">Apple Pencil paints; fingers move the photo</div>}
+        {gestureHint && <div className="stage-hint" role="status">{gestureHint}</div>}
         {(detection.running || detection.error) && !wbOpen && (
           <DetectStatus running={detection.running} error={detection.error} onRetry={detection.run} />
         )}
-        {editing && activeSurface && (
-          <ToolDock
-            surfaceName={activeSurface.name}
-            tool={tool}
-            onTool={setTool}
-            size={brush}
-            onSize={setBrush}
-            shapeMode={shapeMode}
-            onShapeMode={setShapeMode}
-            shapePoints={shape.length}
-            onFinishShape={() => finishShape(shape)}
-            onCancelShape={() => setShape([])}
-            canUndo={paint.canUndo}
-            canRedo={paint.canRedo}
-            onUndo={() => paint.undo()}
-            onRedo={() => paint.redo()}
-            showArea={paint.showArea}
-            onShowArea={(on) => paint.setShowArea(on)}
-            onDone={() => setActiveId(null)}
-            select={{
-              include: selectInclude,
-              onInclude: setSelectInclude,
-              points: select.points.length,
-              hasMask: !!select.mask,
-              status: selectStatusText,
-              onClear: clearSelection,
-              onAdd: () => { if (select.mask) { paint.applyMask(select.mask, 'add'); clearSelection(); setSelectInclude(true) } },
-              onCut: () => { if (select.mask) { paint.applyMask(select.mask, 'erase'); clearSelection(); setSelectInclude(true) } },
-            }}
-          />
-        )}
+      </div>
+      {/* Tool bars sit below the photo, never over it, so every part of the photo can be edited. */}
+      {((image && !wbOpen && !cleaning) || cleaning || (editing && activeSurface)) && (
+        <div className="photo-bar">
+          {cleaning && (
+            <CleanupDock
+              tool={cleanupTool}
+              onTool={setCleanupTool}
+              size={brush}
+              onSize={setBrush}
+              include={selectInclude}
+              onInclude={setSelectInclude}
+              points={select.points.length}
+              selectStatus={cleanSelecting ? selectStatusText : null}
+              hasMarks={cleanup.hasMarks}
+              removing={cleanup.removing}
+              onKeep={() => { cleanup.keepSelection(); clearSelection(); setSelectInclude(true) }}
+              onClear={() => { cleanup.clearMarks(); clearSelection(); setSelectInclude(true) }}
+              onRemove={() => void cleanup.remove()}
+            />
+          )}
+          {editing && activeSurface && (
+            <ToolDock
+              surfaceName={activeSurface.name}
+              tool={tool}
+              onTool={setTool}
+              size={brush}
+              onSize={setBrush}
+              shapeMode={shapeMode}
+              onShapeMode={setShapeMode}
+              shapePoints={shape.length}
+              onFinishShape={() => finishShape(shape)}
+              onCancelShape={() => setShape([])}
+              canUndo={paint.canUndo}
+              canRedo={paint.canRedo}
+              onUndo={() => paint.undo()}
+              onRedo={() => paint.redo()}
+              showArea={paint.showArea}
+              onShowArea={(on) => paint.setShowArea(on)}
+              onDone={() => setActiveId(null)}
+              select={{
+                include: selectInclude,
+                onInclude: setSelectInclude,
+                points: select.points.length,
+                hasMask: !!select.mask,
+                status: selectStatusText,
+                onClear: clearSelection,
+                onAdd: () => { if (select.mask) { paint.applyMask(select.mask, 'add'); clearSelection(); setSelectInclude(true) } },
+                onCut: () => { if (select.mask) { paint.applyMask(select.mask, 'erase'); clearSelection(); setSelectInclude(true) } },
+              }}
+            />
+          )}
+          {image && !wbOpen && !cleaning && (
+            <div className="stage-controls">
+              <LightingControl index={lightIndex} onIndex={setLightIndex} />
+              {hasPaint && <CompareButtons compare={compare} onCompare={setCompare} onHold={setHoldBefore} />}
+            </div>
+          )}
+        </div>
+      )}
       </div>
 
       {panel === 'colors' && (
