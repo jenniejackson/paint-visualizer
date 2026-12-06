@@ -32,6 +32,8 @@ interface Props {
   canUndo: boolean
   onUndo: () => void
   onApply: (p: Palette) => void
+  /** Save the palette on the room as a scheme; `saved` = the room's colours already match a saved scheme. */
+  save: { saved: boolean; onSave: (p: Palette) => void }
   onSurprise: () => void
   /** Position in this visit's surprises (index -1 when none yet). */
   surpriseStep: { index: number; count: number }
@@ -111,7 +113,7 @@ export function HarmonyPanel(p: Props) {
           </p>
           {p.surprise && (
             <PaletteCard palette={p.surprise} floorHex={p.floorHex} applied={p.appliedId === p.surprise.id} onApply={p.onApply}
-              canUndo={p.canUndo && p.appliedId === p.surprise.id} onUndo={p.onUndo} label={p.surpriseStep.count > 1 ? `Surprise ${p.surpriseStep.index + 1} of ${p.surpriseStep.count}` : 'Your surprise'} />
+              canUndo={p.canUndo && p.appliedId === p.surprise.id} onUndo={p.onUndo} save={p.save} label={p.surpriseStep.count > 1 ? `Surprise ${p.surpriseStep.index + 1} of ${p.surpriseStep.count}` : 'Your surprise'} />
           )}
         </div>
 
@@ -164,7 +166,7 @@ export function HarmonyPanel(p: Props) {
             {p.palettes.map((pal) => (
               <li key={pal.id}>
                 <PaletteCard palette={pal} floorHex={p.floorHex} applied={p.appliedId === pal.id} onApply={p.onApply}
-                  canUndo={p.canUndo && p.appliedId === pal.id} onUndo={p.onUndo} />
+                  canUndo={p.canUndo && p.appliedId === pal.id} onUndo={p.onUndo} save={p.save} />
               </li>
             ))}
           </ul>
@@ -229,8 +231,9 @@ function ElementRow({ element: e, repicking, onRemove, onRemoveSwatch, onRepick,
   )
 }
 
-function PaletteCard({ palette, floorHex, applied, onApply, canUndo, onUndo, label }: {
+function PaletteCard({ palette, floorHex, applied, onApply, canUndo, onUndo, label, save }: {
   palette: Palette
+  save: Props['save']
   floorHex?: string
   applied: boolean
   onApply: (p: Palette) => void
@@ -252,13 +255,19 @@ function PaletteCard({ palette, floorHex, applied, onApply, canUndo, onUndo, lab
         <button type="button" className={applied ? 'btn' : 'btn btn-primary'} disabled={applied} onClick={() => onApply(palette)}>
           {applied ? 'On your room' : 'Use this palette'}
         </button>
+        {applied && (
+          <button type="button" className="btn" disabled={save.saved} onClick={() => save.onSave(palette)}>
+            {save.saved ? 'Saved in Schemes' : 'Save as a scheme'}
+          </button>
+        )}
         {canUndo && <button type="button" className="link-btn" onClick={onUndo}>Undo</button>}
       </div>
     </article>
   )
 }
 
-const kindOf = (p: Palette) => (p.mood ? moodById(p.mood).label : SCHEME_TITLES[p.scheme])
+/** "Calm", "Complementary"…: what kind of palette it is. */
+export const kindOf = (p: Palette) => (p.mood ? moodById(p.mood).label : SCHEME_TITLES[p.scheme])
 
 function Role({ role, color }: { role: string; color: CatalogColor }) {
   return (

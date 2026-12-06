@@ -40,13 +40,15 @@ import { CleanupDock, type CleanupTool } from '../cleanup/CleanupDock'
 import { useCleanup } from '../cleanup/useCleanup'
 import { releaseCleanup } from '../cleanup/client'
 import { useHarmony } from '../harmony/useHarmony'
-import { HarmonyPanel } from '../harmony/HarmonyPanel'
+import { HarmonyPanel, kindOf } from '../harmony/HarmonyPanel'
+import type { Palette } from '../harmony/palettes'
 import { createPortal } from 'react-dom'
 import { SchemesPanel } from '../schemes/SchemesPanel'
 import { CompareView } from '../schemes/CompareView'
 import { FinalView } from '../schemes/FinalView'
 import { ShoppingList } from '../schemes/ShoppingList'
 import type { Scheme } from '../projects/db'
+import { schemeMatches } from '../projects/repo'
 
 export function ProjectScreen({ projectId, photoId }: { projectId: string; photoId?: string }) {
   const project = useLiveQuery(() => db.projects.get(projectId), [projectId], null)
@@ -182,6 +184,15 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
   const roomPhotos = useLiveQuery(() => repo.listPhotos(photo.projectId), [photo.projectId], [] as Photo[])
   const roomName = useLiveQuery(async () => (await db.projects.get(photo.projectId))?.name ?? 'Room', [photo.projectId], 'Room')
   const [overlay, setOverlay] = useState<'compare' | 'final' | 'shopping' | null>(null)
+  const roomSaved = schemes.some((s) => schemeMatches(s, surfaces))
+  /** Save a palette that's on the room (e.g. a Surprise me one) as a scheme named after it. */
+  const savePalette = (p: Palette) => {
+    const base = `${p.walls.name} (${kindOf(p).toLowerCase()})`
+    const taken = new Set(schemes.map((s) => s.name))
+    let name = base
+    for (let i = 2; taken.has(name); i++) name = `${base} ${i}`
+    void repo.saveScheme(photo.projectId, name)
+  }
   const [activeId, setActiveId] = useState<string | null>(null)
   const [assigning, setAssigning] = useState<Surface | null>(null)
   // While choosing a colour, the colour being looked at is shown on the surface.
@@ -810,6 +821,12 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
                 title="Try a new palette chosen to suit your room">
                 <IconDice width={18} height={18} /> Surprise me
               </button>
+              {harmony.surprise && harmony.appliedId === harmony.surprise.id && (
+                <button type="button" className="stage-btn" disabled={roomSaved} onClick={() => harmony.surprise && savePalette(harmony.surprise)}
+                  title="Keep this palette in Schemes">
+                  <IconBookmark width={18} height={18} /> {roomSaved ? 'Saved' : 'Save'}
+                </button>
+              )}
               <LightingControl index={lightIndex} onIndex={setLightIndex} />
               {hasPaint && <CompareButtons compare={compare} onCompare={setCompare} onHold={setHoldBefore} />}
             </div>
@@ -876,6 +893,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           canUndo={harmony.canUndo}
           onUndo={harmony.undo}
           onApply={harmony.apply}
+          save={{ saved: roomSaved, onSave: savePalette }}
           onSurprise={surpriseMe}
           surpriseStep={harmony.surpriseStep}
           onSurpriseStep={stepSurprise}

@@ -206,6 +206,8 @@ Tap **Schemes** in a room.
   Each saved scheme can be put back on the photo (**Show on photo**), renamed, duplicated, replaced with the colors on
   the photo, or deleted. The card for the scheme on the photo is outlined. A scheme covers every surface; surfaces added
   after it was saved are left unpainted when it's put back.
+- Liked a **Surprise me** palette (or any palette in Ideas)? Tap **Save** next to Surprise me, or **Save as a scheme** on
+  the palette, and it's kept in Schemes, named after its wall color and kind.
 - **Compare schemes**: two to four schemes on one photo of the room, side by side (stacked or in a 2 × 2 grid on an
   iPad in portrait). Pinch, scroll or double-tap to zoom; every picture follows. Pick another photo of the room at the
   top. **Save image** saves the comparison with each scheme's colors listed.
