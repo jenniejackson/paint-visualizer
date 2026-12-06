@@ -136,3 +136,58 @@
 .split-label.after { left: 10px; }
 /* Keep the top-right buttons clear of the "After" label. */
 .stage:has(.split) .compare-buttons { top: 52px; }
+
+/*
+ * Detected surfaces. Rows read like a map legend: each key is the same tint
+ * that's laid over the photo, hatched so it never reads as a paint colour.
+ */
+.paint-intro + .detect-btn { margin-top: 10px; }
+.detect-btn { width: 100%; justify-content: flex-start; margin: 2px 0 12px; color: var(--accent); font-weight: 600; }
+.suggestions { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.suggestion {
+  display: grid; grid-template-columns: 1fr minmax(128px, 46%); align-items: center; gap: 4px 8px;
+  padding: 4px 8px 4px 4px; border-radius: 10px; background: var(--surface-2); box-shadow: 0 0 0 1px var(--border);
+}
+.suggestion.focused { box-shadow: 0 0 0 2px var(--text); }
+.suggestion.unused .suggestion-key { opacity: 0.35; }
+.suggestion.unused .suggestion-name { color: var(--muted); }
+.suggestion-main {
+  display: flex; align-items: center; gap: 12px; min-height: 52px; min-width: 0; padding: 4px;
+  border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; text-align: left;
+  cursor: pointer; touch-action: manipulation;
+}
+.suggestion-key {
+  flex: none; width: 30px; height: 30px; border-radius: 50%;
+  background: repeating-linear-gradient(135deg, var(--tint) 0 3px, color-mix(in srgb, var(--tint) 55%, transparent) 3px 6px);
+  box-shadow: inset 0 0 0 2px var(--tint);
+}
+.suggestion-text { display: grid; min-width: 0; }
+.suggestion-name { font-weight: 600; }
+.suggestion-meta { font-size: 0.8rem; color: var(--muted); }
+.suggestion-target .input { width: 100%; padding-right: 6px; }
+.suggestion-note { grid-column: 1 / -1; padding: 0 4px 6px 46px; font-size: 0.825rem; color: var(--muted); }
+.suggestion-missing {
+  display: grid; gap: 2px; margin-top: 8px; padding: 10px 12px; border-radius: 10px;
+  border: 1px dashed var(--border); font-size: 0.875rem; color: var(--muted);
+}
+.suggestion-missing .suggestion-name { color: var(--text); }
+.suggest-empty { margin-top: 12px; color: var(--muted); font-size: 0.925rem; }
+.suggest-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 4px; }
+.suggest-actions .link-btn { margin-left: auto; }
+
+/* Progress card while detecting. */
+.detect-card {
+  position: absolute; top: 12px; left: 12px; right: 12px; max-width: 420px;
+  display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px;
+  border-radius: var(--radius); background: var(--surface); box-shadow: 0 4px 18px rgb(0 0 0 / 0.16);
+  font-size: 0.9rem;
+}
+.detect-card.error .detect-icon { color: var(--danger); }
+.detect-icon { flex: none; color: var(--accent); margin-top: 1px; }
+.detect-card:not(.error) .detect-icon { animation: detect-pulse 1.6s ease-in-out infinite; }
+.detect-text { display: grid; gap: 4px; min-width: 0; }
+.detect-text span { color: var(--muted); }
+.detect-text .link-btn { justify-self: start; min-height: 36px; padding: 0; }
+.detect-bar { display: block; height: 4px; margin-top: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.detect-bar > span { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
+@keyframes detect-pulse { 50% { opacity: 0.45; transform: scale(0.9); } }

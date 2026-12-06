@@ -1,5 +1,5 @@
 /** Project and photo operations. All writes bump the project's `updatedAt` (autosave). */
-import { db as defaultDb, type PaintDB, type Photo, type Project, type Surface, type SurfaceKind, type WhiteBalance } from './db'
+import { db as defaultDb, type Detection, type PaintDB, type Photo, type Project, type Surface, type SurfaceKind, type WhiteBalance } from './db'
 import type { Sheen } from '../color/recolor'
 import { decodeMask, encodeMask, isMaskEmpty, type Mask } from '../mask'
 
@@ -45,9 +45,10 @@ export function makeRepo(db: PaintDB) {
     },
 
     async deleteProject(id: string): Promise<void> {
-      await db.transaction('rw', [db.projects, db.photos, db.photoSettings, db.surfaces, db.masks], async () => {
+      await db.transaction('rw', [db.projects, db.photos, db.photoSettings, db.surfaces, db.masks, db.detections], async () => {
         const photoIds = await db.photos.where('projectId').equals(id).primaryKeys()
         await db.photoSettings.bulkDelete(photoIds)
+        await db.detections.bulkDelete(photoIds)
         await db.masks.where('photoId').anyOf(photoIds).delete()
         await db.surfaces.where('projectId').equals(id).delete()
         await db.photos.where('projectId').equals(id).delete()
@@ -193,11 +194,31 @@ export function makeRepo(db: PaintDB) {
       })
     },
 
+    getDetection(photoId: string): Promise<Detection | undefined> {
+      return db.detections.get(photoId)
+    },
+
+    /** Store detected regions (masks are run-length encoded, a few KB each). */
+    async saveDetection(photoId: string, d: { width: number; height: number; regions: { kind: Detection['regions'][number]['kind']; area: number; mask: Uint8Array }[]; trim: Detection['trim'] }): Promise<void> {
+      await db.transaction('rw', db.photos, db.detections, async () => {
+        if (!(await db.photos.where('id').equals(photoId).count())) return
+        await db.detections.put({
+          photoId, width: d.width, height: d.height, status: 'suggested', trim: d.trim, createdAt: Date.now(),
+          regions: d.regions.map((r) => ({ kind: r.kind, area: r.area, rle: encodeMask({ width: d.width, height: d.height, data: r.mask }) })),
+        })
+      })
+    },
+
+    async setDetectionStatus(photoId: string, status: Detection['status']): Promise<void> {
+      await db.detections.update(photoId, { status })
+    },
+
     async deletePhoto(photoId: string): Promise<void> {
-      await db.transaction('rw', [db.projects, db.photos, db.photoSettings, db.masks], async () => {
+      await db.transaction('rw', [db.projects, db.photos, db.photoSettings, db.masks, db.detections], async () => {
         const photo = await db.photos.get(photoId)
         if (!photo) return
         await db.photoSettings.delete(photoId)
+        await db.detections.delete(photoId)
         await db.masks.where('photoId').equals(photoId).delete()
         await db.photos.delete(photoId)
         await touch(photo.projectId)

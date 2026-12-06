@@ -9,7 +9,7 @@ import type { Catalog } from '../catalog/catalog'
 import { colorOf } from './surfaceColor'
 import { SHEENS, SHEEN_LABELS, type Sheen } from '../color/recolor'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
-import { IconClose, IconEye, IconEyeOff, IconPlus } from '../ui/icons'
+import { IconClose, IconEye, IconEyeOff, IconPlus, IconSparkle } from '../ui/icons'
 
 interface Props {
   surfaces: Surface[]
@@ -23,10 +23,11 @@ interface Props {
   onDelete: (id: string) => void
   onAdd: (name: string) => void
   onClose: () => void
+  detect: { label: string; running: boolean; onClick: () => void }
 }
 
 export function SurfacesPanel(props: Props) {
-  const { surfaces, activeId, hasArea, onActivate, onClose, onAdd } = props
+  const { surfaces, activeId, hasArea, onActivate, onClose, onAdd, detect } = props
   const [newName, setNewName] = useState('')
   const add = () => {
     if (!newName.trim()) return
@@ -34,6 +35,7 @@ export function SurfacesPanel(props: Props) {
     setNewName('')
   }
   const anyArea = surfaces.some((s) => hasArea(s.id))
+  const needsColor = surfaces.filter((s) => hasArea(s.id) && !colorOf(props.catalog, s)).map((s) => s.name.toLowerCase())
 
   return (
     <aside className="color-panel paint-panel" aria-label="Surfaces to paint">
@@ -44,9 +46,17 @@ export function SurfacesPanel(props: Props) {
       <div className="panel-body">
         {!anyArea && (
           <p className="paint-intro">
-            Pick a surface, choose its Behr color, then brush over it in the photo. Colors apply to every photo in this room.
+            Pick a surface, choose its Behr color, then mark where it is in the photo. Colors apply to every photo in this room.
           </p>
         )}
+        {needsColor.length > 0 && (
+          <p className="paint-intro">
+            Marked but not painted yet: {listText(needsColor)}. Tap one and choose a color to see it on the photo.
+          </p>
+        )}
+        <button type="button" className="btn detect-btn" disabled={detect.running} onClick={detect.onClick}>
+          <IconSparkle width={20} height={20} /> {detect.running ? 'Detecting surfaces…' : detect.label}
+        </button>
         <ul className="surfaces" aria-label="Surfaces">
           {surfaces.map((s) => (
             <SurfaceRow key={s.id} {...props} surface={s} active={s.id === activeId} painted={hasArea(s.id)} onActivate={onActivate} />
@@ -103,7 +113,9 @@ function SurfaceRow({ surface: s, active, painted, catalog, onActivate, onChoose
       {active && (
         <div className="surface-edit">
           <p className="surface-hint">
-            {painted ? 'Brush to add more, or use the eraser to tidy edges.' : `Brush over the ${s.name.toLowerCase()} in the photo, or use Shape for straight edges.`}
+            {painted
+              ? 'Use Select or the brush to add more, and the eraser to tidy edges.'
+              : `Tap the ${s.name.toLowerCase()} in the photo with Select, or brush over it. Shape is handy for straight edges.`}
           </p>
           <div className="surface-actions">
             <button type="button" className="btn btn-primary" onClick={() => onChooseColor(s)}>{color ? 'Change color' : 'Choose color'}</button>
@@ -141,4 +153,8 @@ function SurfaceRow({ surface: s, active, painted, catalog, onActivate, onChoose
       />
     </li>
   )
+}
+
+function listText(items: string[]): string {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
 }

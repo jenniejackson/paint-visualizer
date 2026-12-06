@@ -3,9 +3,9 @@
  * eraser, shape (polygon), brush size, undo/redo.
  */
 import type { CSSProperties } from 'react'
-import { IconBrush, IconEraser, IconHand, IconRedo, IconShape, IconUndo } from '../ui/icons'
+import { IconBrush, IconEraser, IconHand, IconRedo, IconShape, IconUndo, IconWand } from '../ui/icons'
 
-export type Tool = 'move' | 'brush' | 'erase' | 'shape'
+export type Tool = 'move' | 'select' | 'brush' | 'erase' | 'shape'
 export type ShapeMode = 'add' | 'erase'
 
 export const MIN_BRUSH = 6
@@ -29,10 +29,25 @@ interface Props {
   showArea: boolean
   onShowArea: (on: boolean) => void
   onDone: () => void
+  select: SelectDockProps
+}
+
+export interface SelectDockProps {
+  /** Taps add points that are part of the area (true) or not (false). */
+  include: boolean
+  onInclude: (on: boolean) => void
+  points: number
+  hasMask: boolean
+  /** Short status, e.g. "Getting the photo ready…", or null. */
+  status: string | null
+  onClear: () => void
+  onAdd: () => void
+  onCut: () => void
 }
 
 const TOOLS: { id: Tool; label: string; key: string; Icon: typeof IconBrush }[] = [
   { id: 'move', label: 'Move', key: 'V', Icon: IconHand },
+  { id: 'select', label: 'Select', key: 'S', Icon: IconWand },
   { id: 'brush', label: 'Brush', key: 'B', Icon: IconBrush },
   { id: 'erase', label: 'Eraser', key: 'E', Icon: IconEraser },
   { id: 'shape', label: 'Shape', key: 'P', Icon: IconShape },
@@ -79,6 +94,25 @@ export function ToolDock(p: Props) {
               </>
             ) : (
               <span className="dock-note">Tap corners, then tap the first one</span>
+            )}
+          </div>
+        )}
+        {p.tool === 'select' && (
+          <div className="dock-shape">
+            <div className="dock-seg" role="group" aria-label="Taps include or exclude">
+              <button type="button" aria-pressed={p.select.include} onClick={() => p.select.onInclude(true)}>Include</button>
+              <button type="button" aria-pressed={!p.select.include} onClick={() => p.select.onInclude(false)}>Exclude</button>
+            </div>
+            {p.select.status ? (
+              <span className="dock-note" role="status">{p.select.status}</span>
+            ) : p.select.points > 0 ? (
+              <>
+                <button type="button" className="dock-text-btn" onClick={p.select.onClear}>Clear</button>
+                <button type="button" className="dock-text-btn" disabled={!p.select.hasMask} onClick={p.select.onCut}>Cut from {p.surfaceName}</button>
+                <button type="button" className="dock-text-btn strong" disabled={!p.select.hasMask} onClick={p.select.onAdd}>Add to {p.surfaceName}</button>
+              </>
+            ) : (
+              <span className="dock-note">Tap the {p.surfaceName.toLowerCase()} to select it</span>
             )}
           </div>
         )}

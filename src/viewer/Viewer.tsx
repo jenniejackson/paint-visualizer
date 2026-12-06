@@ -193,7 +193,10 @@ export function Viewer(props: ViewerProps) {
     viewRef.current = view
     redraw()
   }, [source, imageSize, view, viewport, drawOverlay, version, split, beforeSource, redraw])
-  useEffect(() => () => cancelAnimationFrame(frame.current), [])
+  useEffect(() => () => {
+    cancelAnimationFrame(frame.current)
+    frame.current = 0 // so a later redraw() isn't skipped (React dev mode re-runs effects)
+  }, [])
 
   // Pointer gestures.
   const pointers = useRef(new Map<number, Point>())

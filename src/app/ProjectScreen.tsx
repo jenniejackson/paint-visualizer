@@ -25,6 +25,13 @@ import { colorOf } from '../paint/surfaceColor'
 import { MAX_BRUSH, MIN_BRUSH, ToolDock, type ShapeMode, type Tool } from '../paint/ToolDock'
 import { CompareButtons, SplitDivider } from '../paint/CompareControls'
 import { pressureRadius, type Pt } from '../mask'
+import { useDetection } from '../paint/useDetection'
+import { SuggestionsPanel, type Assignment } from '../paint/SuggestionsPanel'
+import { DetectStatus } from '../paint/DetectStatus'
+import { PAINTED_BY_DEFAULT, REGION_KINDS, REGION_LABELS, REGION_TINTS, type RegionKind } from '../ml/regions'
+import { useTapSelect } from '../ml/useTapSelect'
+import { downloadText, useModelStatus } from '../ml/useModelStatus'
+import { drawMaskOverlay } from '../ui/maskOverlay'
 
 export function ProjectScreen({ projectId, photoId }: { projectId: string; photoId?: string }) {
   const project = useLiveQuery(() => db.projects.get(projectId), [projectId], null)
@@ -105,12 +112,17 @@ function PhotoThumb({ photo, active, onSelect }: { photo: Photo; active: boolean
   )
 }
 
-type PanelKind = 'colors' | 'paint' | null
+type PanelKind = 'colors' | 'paint' | 'detect' | null
 
 /** Panel and tool state that carries over when switching photos in a room. */
 let workspaceUi: { panel: PanelKind; tab: ColorTab; hex: string; tool: Tool; brush: number; shapeMode: ShapeMode } = {
-  panel: null, tab: 'browse', hex: '', tool: 'brush', brush: 40, shapeMode: 'add',
+  panel: null, tab: 'browse', hex: '', tool: 'select', brush: 40, shapeMode: 'add',
 }
+/** Tint for the tap-to-select preview. */
+const SELECT_TINT: [number, number, number] = [47, 111, 159]
+/** Detected regions are added in this order, so later ones (trim) win where they overlap. */
+const APPLY_ORDER: RegionKind[] = ['walls', 'ceiling', 'floor', 'window', 'cabinets', 'door', 'trim']
+const KIND_FOR_REGION: Partial<Record<RegionKind, string>> = { walls: 'walls', ceiling: 'ceiling', door: 'door', trim: 'trim' }
 /** Once an Apple Pencil is used, fingers move the photo and only the pencil paints (like drawing apps). */
 let pencilSeen = false
 
@@ -133,7 +145,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
   const wbOpen = wbOpenState ?? wbStepPending
   const [wbMessage, setWbMessage] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [panelState, setPanel] = useState<PanelKind>(workspaceUi.panel)
+  const [panelState, setPanel] = useState<PanelKind>(workspaceUi.panel === 'detect' ? null : workspaceUi.panel)
   // The white-balance step (e.g. for a new photo) takes the space while it's open.
   const panel = wbOpen ? null : panelState
   const [colorTab, setColorTab] = useState<ColorTab>(workspaceUi.tab)
@@ -165,6 +177,86 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
 
   const editing = panel === 'paint' && !!activeId && !!paint
   const activeSurface = surfaces.find((s) => s.id === activeId) ?? null
+
+  // ----- automatic detection -----
+  const showSuggestions = useCallback(() => { setWbOpen(false); setPanel('detect') }, [])
+  const detection = useDetection(photo, image, paint, wbLoaded && !wbOpen, showSuggestions)
+  const detected = detection.masks
+  const [assignment, setAssignment] = useState<Assignment>({})
+  const [focusRegion, setFocusRegion] = useState<RegionKind | null>(null)
+  // Default: walls, ceiling, doors and trim go to the matching surfaces; the rest aren't painted.
+  useEffect(() => {
+    if (!detected) return
+    setAssignment((prev) => {
+      const next: Assignment = {}
+      for (const m of detected) {
+        const match = surfaces.find((s) => s.kind === KIND_FOR_REGION[m.kind])
+        next[m.kind] = prev[m.kind] && (prev[m.kind] === 'none' || prev[m.kind] === 'new' || surfaces.some((s) => s.id === prev[m.kind]))
+          ? prev[m.kind]
+          : PAINTED_BY_DEFAULT.includes(m.kind) && match ? match.id : 'none'
+      }
+      return next
+    })
+  }, [detected, surfaces])
+  const suggestOverlay = useMemo(() => {
+    if (panel !== 'detect' || !detected || !image) return null
+    const layers = detected
+      .filter((m) => (assignment[m.kind] ?? 'none') !== 'none' || focusRegion === m.kind)
+      .map((m) => ({ data: m.data, tint: REGION_TINTS[m.kind], alpha: focusRegion && focusRegion !== m.kind ? 0.12 : 0.45, outline: focusRegion === m.kind }))
+    return drawMaskOverlay(layers, image.base.width, image.base.height)
+  }, [panel, detected, assignment, focusRegion, image])
+  // Masks for surfaces created by "Use these" are added once those surfaces reach the paint state.
+  const pendingNew = useRef<{ surfaceId: string; data: Uint8Array }[]>([])
+  useEffect(() => {
+    if (!paint || !pendingNew.current.length) return
+    const ready = pendingNew.current.filter((e) => surfaces.some((s) => s.id === e.surfaceId))
+    if (!ready.length) return
+    pendingNew.current = pendingNew.current.filter((e) => !ready.includes(e))
+    // After this render's effects, so the paint state already knows the new surfaces.
+    setTimeout(() => paint.applyMasks(ready), 0)
+  }, [paint, surfaces])
+  const applySuggestions = async () => {
+    if (!paint || !detected) return
+    const now: { surfaceId: string; data: Uint8Array }[] = []
+    const later: typeof now = []
+    for (const kind of APPLY_ORDER) {
+      const m = detected.find((d) => d.kind === kind)
+      const target = assignment[kind] ?? 'none'
+      if (!m || target === 'none') continue
+      if (target === 'new') later.push({ surfaceId: (await repo.addSurface(photo.projectId, REGION_LABELS[kind])).id, data: m.data })
+      else now.push({ surfaceId: target, data: m.data })
+    }
+    paint.applyMasks(now)
+    pendingNew.current.push(...later)
+    void repo.setDetectionStatus(photo.id, 'applied')
+    setFocusRegion(null)
+    setActiveId(null)
+    setPanel('paint')
+  }
+
+  // ----- tap to select -----
+  const selectingTool = editing && tool === 'select'
+  const select = useTapSelect({
+    key: image ? `${photo.id}:${image.version}` : null,
+    source: image?.display ?? null,
+    width: image?.base.width ?? 0,
+    height: image?.base.height ?? 0,
+    active: selectingTool,
+  })
+  const [selectInclude, setSelectInclude] = useState(true)
+  const selectStatus = useModelStatus('select')
+  const selectOverlay = useMemo(
+    () => (select.mask && image ? drawMaskOverlay([{ data: select.mask, tint: SELECT_TINT, alpha: 0.45, outline: true }], image.base.width, image.base.height) : null),
+    [select.mask, image],
+  )
+  const clearSelection = select.clear
+  useEffect(() => { clearSelection(); setSelectInclude(true) }, [activeId, clearSelection])
+  useEffect(() => { viewer.current?.redraw() }, [suggestOverlay, selectOverlay, select.points])
+  const selectStatusText = select.state === 'preparing'
+    ? (downloadText(selectStatus) ? `Downloading Select, ${downloadText(selectStatus)} (first time only)` : 'Getting the photo ready…')
+    : select.state === 'error' ? select.error
+    : select.state === 'working' && !select.mask ? 'Selecting…'
+    : null
 
   // Keep the controller in sync with surface colours and the surface being edited.
   const paintSpecs = useMemo(
@@ -218,10 +310,12 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
 
   const shaping = editing && tool === 'shape'
   const sampling = wbOpen || picking
+  const addSelectPoint = select.addPoint
   const onTap = useCallback(
     (p: Point, scale: number) => {
       if (!image) return
       if (picking) return pickColor(p)
+      if (selectingTool) return addSelectPoint(p, selectInclude)
       if (shaping) {
         const first = shape[0]
         if (first && shape.length >= 3 && Math.hypot(first.x - p.x, first.y - p.y) * scale < 24) return finishShape(shape)
@@ -241,7 +335,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       setWbMessage(null)
       void repo.setWhiteBalance(photo.id, { mode: 'sample', gains: res.gains, enabled: true, samplePoint: { x: p.x, y: p.y } })
     },
-    [image, photo.id, picking, pickColor, shaping, shape, finishShape],
+    [image, photo.id, picking, pickColor, shaping, shape, finishShape, selectingTool, addSelectPoint, selectInclude],
   )
 
   // Brush and eraser.
@@ -309,6 +403,19 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
         })
       }
+      if (selectingTool) {
+        for (const pt of select.points) {
+          const sp = toScreen(pt)
+          ctx.lineWidth = 2
+          ctx.fillStyle = pt.positive ? '#2f6f9f' : '#a3372f'
+          ctx.strokeStyle = '#fff'
+          ctx.beginPath(); ctx.arc(sp.x, sp.y, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+          ctx.beginPath()
+          ctx.moveTo(sp.x - 4, sp.y); ctx.lineTo(sp.x + 4, sp.y)
+          if (pt.positive) { ctx.moveTo(sp.x, sp.y - 4); ctx.lineTo(sp.x, sp.y + 4) }
+          ctx.stroke()
+        }
+      }
       const h = hover.current
       if (brushing && h) {
         const s = toScreen(h.p)
@@ -327,7 +434,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       ctx.strokeStyle = '#fff'
       ctx.beginPath(); ctx.arc(s.x, s.y, 9, 0, Math.PI * 2); ctx.stroke()
     },
-    [wbOpen, wb, panel, colorTab, pickPoint, matchHex, shaping, shape, brushing, brush],
+    [wbOpen, wb, panel, colorTab, pickPoint, matchHex, shaping, shape, brushing, brush, selectingTool, select.points],
   )
 
   // Keyboard shortcuts (desktop).
@@ -349,6 +456,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       if (k === 'c' && hasPaint && !e.repeat) { setCompare((c) => !c); return }
       if (!editing) return
       if (k === 'v') setTool('move')
+      else if (k === 's') setTool('select')
       else if (k === 'b') setTool('brush')
       else if (k === 'e') setTool('erase')
       else if (k === 'p') setTool('shape')
@@ -357,6 +465,8 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       else if (e.key === 'Enter' && shaping && shape.length >= 3) finishShape(shape)
       else if (e.key === 'Backspace' && shaping && shape.length) setShape((s) => s.slice(0, -1))
       else if (e.key === 'Escape' && shaping && shape.length) setShape([])
+      else if (e.key === 'Escape' && selectingTool && select.points.length) clearSelection()
+      else if (e.key === 'Backspace' && selectingTool && select.points.length) select.undoPoint()
       else return
       e.preventDefault()
     }
@@ -367,7 +477,7 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       window.removeEventListener('keydown', down)
       window.removeEventListener('keyup', up)
     }
-  }, [paint, editing, hasPaint, shaping, shape, finishShape])
+  }, [paint, editing, hasPaint, shaping, shape, finishShape, selectingTool, select, clearSelection])
   useEffect(() => { if (!hasPaint) { setCompare(false); setHoldBefore(false) } }, [hasPaint])
 
   const wbApplied = wb && wb.mode !== 'none'
@@ -418,14 +528,21 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           source={source}
           imageSize={image ? { width: image.base.width, height: image.base.height } : null}
           version={(image?.version ?? 0) * 1000 + (after ? 1 : 0)}
-          onTap={sampling || shaping ? onTap : undefined}
+          onTap={sampling || shaping || selectingTool ? onTap : undefined}
           pointerTool={pointerTool}
           onHover={brushing ? onHover : undefined}
           beforeSource={image?.display}
           split={compare && !showBefore && hasPaint ? split : null}
-          drawImageSpace={(editing || assigning) && !showBefore ? (ctx) => paint?.drawActive(ctx) : undefined}
+          drawImageSpace={
+            panel === 'detect' && suggestOverlay && !showBefore ? (ctx) => ctx.drawImage(suggestOverlay, 0, 0)
+            : (editing || assigning) && !showBefore ? (ctx) => {
+              paint?.drawActive(ctx)
+              if (selectingTool && selectOverlay) ctx.drawImage(selectOverlay, 0, 0)
+            }
+            : undefined
+          }
           drawOverlay={drawOverlay}
-          cursor={sampling || shaping ? 'crosshair' : brushing ? 'none' : undefined}
+          cursor={sampling || shaping || selectingTool ? 'crosshair' : brushing ? 'none' : undefined}
           label={`Photo: ${photo.name}`}
         />
         {compare && hasPaint && !showBefore && <SplitDivider split={split} onSplit={setSplit} />}
@@ -438,6 +555,9 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
         {paint?.error && <div className="stage-status error" role="alert">{paint.error}</div>}
         {picking && <div className="stage-hint" role="status">Tap the photo to pick a color</div>}
         {pencilHint && <div className="stage-hint" role="status">Apple Pencil paints; fingers move the photo</div>}
+        {(detection.running || detection.error) && !wbOpen && (
+          <DetectStatus running={detection.running} error={detection.error} onRetry={detection.run} />
+        )}
         {editing && activeSurface && (
           <ToolDock
             surfaceName={activeSurface.name}
@@ -457,6 +577,16 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
             showArea={paint.showArea}
             onShowArea={(on) => paint.setShowArea(on)}
             onDone={() => setActiveId(null)}
+            select={{
+              include: selectInclude,
+              onInclude: setSelectInclude,
+              points: select.points.length,
+              hasMask: !!select.mask,
+              status: selectStatusText,
+              onClear: clearSelection,
+              onAdd: () => { if (select.mask) { paint.applyMask(select.mask, 'add'); clearSelection(); setSelectInclude(true) } },
+              onCut: () => { if (select.mask) { paint.applyMask(select.mask, 'erase'); clearSelection(); setSelectInclude(true) } },
+            }}
           />
         )}
       </div>
@@ -501,6 +631,27 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           onDelete={(id) => { if (id === activeId) setActiveId(null); void repo.deleteSurface(id) }}
           onAdd={async (name) => setActiveId((await repo.addSurface(photo.projectId, name)).id)}
           onClose={() => openPanel(null)}
+          detect={{
+            label: detection.record ? 'Review detected surfaces' : 'Detect surfaces automatically',
+            running: detection.running,
+            onClick: () => (detection.record ? setPanel('detect') : detection.run()),
+          }}
+        />
+      )}
+      {panel === 'detect' && detection.record && (
+        <SuggestionsPanel
+          masks={(detected ?? []).slice().sort((a, b) => REGION_KINDS.indexOf(a.kind) - REGION_KINDS.indexOf(b.kind))}
+          trim={detection.record.trim}
+          surfaces={surfaces}
+          assignment={assignment}
+          onAssign={(kind, target) => setAssignment((a) => ({ ...a, [kind]: target }))}
+          focus={focusRegion}
+          onFocus={setFocusRegion}
+          onApply={() => void applySuggestions()}
+          onDismiss={() => { void repo.setDetectionStatus(photo.id, 'dismissed'); setFocusRegion(null); openPanel(null) }}
+          onRedetect={detection.run}
+          running={detection.running}
+          onClose={() => { setFocusRegion(null); openPanel(null) }}
         />
       )}
       </div>
