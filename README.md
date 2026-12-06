@@ -191,6 +191,15 @@ Tap **Schemes** in a room.
 - **Final room view**: every photo with painted areas, full screen on a dark background, in the scheme you pick.
   Swipe (or the arrows, or ← →) between photos; the colors are listed underneath. **Save image** saves the photo
   with its colors (on the iPad the share sheet opens: **Save Image** puts it in Photos).
+  **Straighten** (on by default) makes leaning walls upright: the app finds the photo's straight edges (door frames,
+  wall corners, window casings) and works out the tilt and how much the camera pointed up or down (keystone).
+  **Adjust straightening** fine-tunes the photo shown with Tilt, Up / down and Left / right sliders (or back to automatic,
+  or none); the photo is cropped in just enough to hide the empty corners. **Match brightness** (on by default) evens out
+  the brightness and color cast of the room's photos so they look like one set; paint keeps its own color.
+  How: `src/schemes/straighten.ts` (edges via a Hough transform over Sobel edges; tilt and keystone fitted to the vertical
+  edges; falls back to level edges for tilt only), `src/schemes/matchPhotos.ts` (log-average brightness and average tint
+  per photo, moved most of the way to the room's average with gains in linear light, applied before painting).
+  Results are stored per photo (`photoViews`), so it's worked out once. It only changes this view, never the photo.
 - **Shopping list**: enter the room's length, width and ceiling height and the number of doors and windows (sizes,
   coats, coverage, trim width, crown molding and both-sides doors are under "Door and window sizes"). For each
   painted surface it shows the Behr color, code, hex, LRV, sheen (with the usual recommendation for that surface and
@@ -258,9 +267,9 @@ saved repeatedly without hitting Safari's IndexedDB Blob bug. The mask and brush
 8. Schemes, compare view, shopping list, paint estimate, exports, and a **Final room view**:
    - ✅ saved schemes, compare view, shopping list with paint estimate and samples, save as image
    - ✅ a swipeable full-screen showcase of every painted photo of the room, with the colors listed and save as image
-   - automatic perspective straightening (upright verticals, level horizon, found from the room's straight edges),
-     fine-tuned with sliders or by dragging guide lines onto a door frame
-   - brightness and white-balance matching so all the photos look like one set
+   - ✅ automatic perspective straightening (upright verticals, level horizon, found from the room's straight edges),
+     fine-tuned with sliders
+   - ✅ brightness and white-balance matching so all the photos look like one set
 9. Polish: PWA, iPad performance, accessibility, deploy
 10. Optional: a simple 3D box of the room, built from the paint-estimate dimensions, with your colors on the walls,
     ceiling and trim

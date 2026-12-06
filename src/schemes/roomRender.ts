@@ -15,6 +15,7 @@ import type { PaintLayerSpec } from '../render/renderer'
 import { whiteBalancePixels } from '../workers/imageClient'
 import { codeKey, type Catalog } from '../catalog/catalog'
 import type { Sheen } from '../color/recolor'
+import { applyGains, type Gains } from '../color/whiteBalance'
 
 /** One surface's paint as shown in these views. */
 export interface PaintChoice {
@@ -146,14 +147,24 @@ export class OffscreenPhoto {
     this.marked = marked
   }
 
-  static async open(photo: Photo, maxSide = 1600): Promise<OffscreenPhoto> {
+  /**
+   * `light`: gains to apply to the photo before painting (matching the room's
+   * photos to each other). Paint keeps its own colour: it follows the shading
+   * of the adjusted photo.
+   */
+  static async open(photo: Photo, maxSide = 1600, light: Gains | null = null): Promise<OffscreenPhoto> {
     const full = await preparePhoto(photo)
     const fw = full.width, fh = full.height
     const base = scaleImage(full, maxSide)
     if (base !== full) full.width = full.height = 0
     const w = base.width, h = base.height
     const client = new PaintClient(`aux-${nextSlot++}`)
-    const pixels = base.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, w, h).data
+    const bctx = base.getContext('2d', { willReadFrequently: true })!
+    const pixels = bctx.getImageData(0, 0, w, h).data
+    if (light && light.some((g) => Math.abs(g - 1) > 1e-3)) {
+      applyGains(pixels, light, pixels)
+      bctx.putImageData(new ImageData(pixels as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0)
+    }
     await client.setBase(pixels, w, h)
     const masks = await repo.loadMasks(photo.id)
     const marked = new Set<string>()
@@ -170,11 +181,11 @@ export class OffscreenPhoto {
     const shown = layers.filter((l) => this.marked.has(l.id))
     const out = canvas(this.width, this.height)
     if (!shown.length) {
-      out.getContext('2d')!.drawImage(this.base, 0, 0)
+      out.getContext('2d', { willReadFrequently: true })!.drawImage(this.base, 0, 0)
       return out
     }
     const px = await this.client.composite(shown)
-    out.getContext('2d')!.putImageData(new ImageData(px as Uint8ClampedArray<ArrayBuffer>, this.width, this.height), 0, 0)
+    out.getContext('2d', { willReadFrequently: true })!.putImageData(new ImageData(px as Uint8ClampedArray<ArrayBuffer>, this.width, this.height), 0, 0)
     return out
   }
 

@@ -5,7 +5,10 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, type Photo, type Scheme, type Surface } from '../projects/db'
+import { db, type Photo, type PhotoView, type Scheme, type Surface } from '../projects/db'
+import { repo } from '../projects/repo'
+import { correctedCanvas, detectStraighten, STRAIGHTEN_VERSION, useLightMatch } from './roomLook'
+import { NO_STRAIGHTEN, type Straighten } from './straighten'
 import type { Catalog } from '../catalog/catalog'
 import { IconBack, IconClose, IconDownload, IconForward } from '../ui/icons'
 import { freeCanvas, layersFor, OffscreenPhoto } from './roomRender'
@@ -47,9 +50,22 @@ export function FinalView({ photos, startPhotoId, surfaces, schemes, catalog, ro
   }, [list, startPhotoId])
   const current = list[Math.min(index, list.length - 1)]
 
+  // Straightening and matched light (see roomLook.ts).
+  const roomView = useLiveQuery(() => repo.getRoomView(list[0]?.projectId ?? ''), [list[0]?.projectId])
+  const views = useLiveQuery(async () => new Map((await repo.listPhotoViews(list.map((p) => p.id))).map((v) => [v.photoId, v])),
+    [list.map((p) => p.id).join(',')], new Map<string, PhotoView>())
+  const viewsRef = useRef(views)
+  viewsRef.current = views
+  const lightGains = useLightMatch(list)
+
   const layers = option ? layersFor(option.choices, catalog) : []
   const layerKey = layers.map((l) => `${l.id}:${l.hex}:${l.sheen}`).join(',')
-  const keyFor = (p: Photo) => `${p.id}|${layerKey}`
+  const matchOn = roomView?.matchLight ?? true
+  // Wait for the matching gains (or for matching to be off) before painting, so photos don't flash.
+  const lightReady = roomView !== undefined && (!matchOn || lightGains !== null)
+  const gainsFor = (p: Photo) => (matchOn ? lightGains?.get(p.id) ?? null : null)
+  const gainKey = (id: string) => { const g = matchOn ? lightGains?.get(id) : undefined; return g ? g.map((x) => x.toFixed(3)).join(',') : '-' }
+  const keyFor = (p: Photo) => `${p.id}|${layerKey}|${gainKey(p.id)}`
   const [renders, setRenders] = useState<Map<string, HTMLCanvasElement>>(new Map())
   const rendersRef = useRef(renders)
   rendersRef.current = renders
@@ -68,6 +84,8 @@ export function FinalView({ photos, startPhotoId, surfaces, schemes, catalog, ro
   orderRef.current = order
   const layersRef = useRef(layers)
   layersRef.current = layers
+  const gainsForRef = useRef(gainsFor)
+  gainsForRef.current = gainsFor
 
   useEffect(() => {
     const keep = new Set(wanted.split('\n'))
@@ -78,15 +96,23 @@ export function FinalView({ photos, startPhotoId, surfaces, schemes, catalog, ro
       for (const k of stale) { freeCanvas(next.get(k)); next.delete(k) }
       return next
     })
+    if (!lightReady) return
     let cancelled = false
     ;(async () => {
       for (const p of orderRef.current) {
-        const k = `${p.id}|${layerKey}`
+        const k = keyFor(p)
         if (rendersRef.current.has(k)) continue
         let photo: OffscreenPhoto | null = null
         try {
-          photo = await OffscreenPhoto.open(p, 1800)
+          photo = await OffscreenPhoto.open(p, 1600, gainsForRef.current(p))
           if (cancelled) return
+          // Find the photo's straight edges once (from the unpainted photo) and keep the result.
+          const v = viewsRef.current.get(p.id)
+          if (!v?.auto || v.auto.version !== STRAIGHTEN_VERSION) {
+            const b = photo.base
+            const auto = detectStraighten(b.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, b.width, b.height).data, b.width, b.height)
+            void repo.setPhotoView(p.id, { auto })
+          }
           const c = await photo.render(layersRef.current)
           if (cancelled) { freeCanvas(c); return }
           setRenders((prev) => new Map(prev).set(k, c))
@@ -99,8 +125,8 @@ export function FinalView({ photos, startPhotoId, surfaces, schemes, catalog, ro
       }
     })()
     return () => { cancelled = true }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `wanted` captures the photos and colours
-  }, [wanted])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `wanted` captures the photos, colours and light
+  }, [wanted, lightReady])
   useEffect(() => () => { rendersRef.current.forEach(freeCanvas) }, [])
 
   const go = (d: number) => setIndex((i) => Math.min(list.length - 1, Math.max(0, i + d)))
@@ -117,7 +143,37 @@ export function FinalView({ photos, startPhotoId, surfaces, schemes, catalog, ro
   // Swipe between photos.
   const swipe = useRef<{ id: number; x: number; y: number } | null>(null)
   const [drag, setDrag] = useState(0)
-  const image = current ? renders.get(keyFor(current)) ?? null : null
+  const painted = current ? renders.get(keyFor(current)) ?? null : null
+  const view = current ? views.get(current.id) : undefined
+  const straightenOn = roomView?.straighten ?? true
+  const [adjusting, setAdjusting] = useState(false)
+  const [draft, setDraft] = useState<Straighten | null>(null)
+  useEffect(() => { setDraft(null); setAdjusting(false) }, [current?.id])
+  const autoS: Straighten | null = view?.auto && view.auto.confidence !== 'none' ? view.auto : null
+  const straighten: Straighten | null = draft ?? view?.manual ?? (straightenOn ? autoS : null)
+  const lookKey = straighten ? `${straighten.roll.toFixed(2)},${straighten.vertical.toFixed(3)},${straighten.horizontal.toFixed(3)}` : '-'
+
+  // The corrected picture for the photo shown (recomputed when the look changes; one frame at a time while sliding).
+  const [image, setImage] = useState<HTMLCanvasElement | null>(null)
+  const lookRef = useRef({ straighten })
+  lookRef.current = { straighten }
+  useEffect(() => {
+    if (!painted) { setImage(null); return }
+    const raf = requestAnimationFrame(() => {
+      const c = correctedCanvas(painted, lookRef.current.straighten)
+      setImage((prev) => { if (prev && prev !== c) freeCanvas(prev); return c })
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [painted, lookKey])
+  useEffect(() => () => setImage((prev) => { freeCanvas(prev); return null }), [])
+
+  // Save slider changes shortly after they stop.
+  useEffect(() => {
+    if (!draft || !current) return
+    const id = current.id
+    const t = setTimeout(() => void repo.setPhotoView(id, { manual: draft }), 400)
+    return () => clearTimeout(t)
+  }, [draft, current])
   const legend = option ? legendFor(option.choices, catalog) : []
 
   const save = async () => {
@@ -157,6 +213,30 @@ export function FinalView({ photos, startPhotoId, surfaces, schemes, catalog, ro
             </button>
           ))}
         </div>
+      )}
+
+      <div className="final-tools">
+        <label className="final-toggle">
+          <input type="checkbox" checked={straightenOn} onChange={(e) => current && void repo.setRoomView(current.projectId, { straighten: e.target.checked })} />
+          <span>Straighten</span>
+        </label>
+        <label className="final-toggle">
+          <input type="checkbox" checked={matchOn} disabled={list.length < 2} onChange={(e) => current && void repo.setRoomView(current.projectId, { matchLight: e.target.checked })} />
+          <span>Match brightness</span>
+        </label>
+        <button type="button" className={adjusting ? 'pick-chip on' : 'pick-chip'} aria-expanded={adjusting} onClick={() => setAdjusting((a) => !a)}>
+          Adjust straightening
+        </button>
+      </div>
+      {adjusting && current && (
+        <StraightenPanel
+          value={straighten ?? NO_STRAIGHTEN}
+          found={straightenOn ? view?.auto?.confidence ?? null : 'off'}
+          manual={!!(draft ?? view?.manual)}
+          onChange={setDraft}
+          onReset={() => { setDraft(null); void repo.setPhotoView(current.id, { manual: undefined }) }}
+          onDone={() => setAdjusting(false)}
+        />
       )}
 
       <div
@@ -223,4 +303,45 @@ function CanvasHost({ canvas, label, offset }: { canvas: HTMLCanvasElement | nul
     }
   }, [canvas, label])
   return <div ref={host} className="final-canvas-host" style={offset ? { transform: `translateX(${offset * 0.6}px)` } : undefined} />
+}
+
+const SLIDERS: { key: keyof Straighten; label: string; min: number; max: number; step: number; show: (v: number) => string }[] = [
+  { key: 'roll', label: 'Tilt', min: -10, max: 10, step: 0.1, show: (v) => `${v.toFixed(1)}°` },
+  { key: 'vertical', label: 'Up / down', min: -0.35, max: 0.35, step: 0.005, show: (v) => `${Math.round(v * 100)}` },
+  { key: 'horizontal', label: 'Left / right', min: -0.35, max: 0.35, step: 0.005, show: (v) => `${Math.round(v * 100)}` },
+]
+
+/** Fine-tune the straightening of the photo shown. */
+function StraightenPanel({ value, found, manual, onChange, onReset, onDone }: {
+  value: Straighten
+  found: 'good' | 'rough' | 'none' | 'off' | null
+  manual: boolean
+  onChange: (s: Straighten) => void
+  onReset: () => void
+  onDone: () => void
+}) {
+  const note = manual ? 'Adjusted by hand for this photo.'
+    : found === 'good' ? 'Straightened automatically from the door frames and wall corners.'
+    : found === 'rough' ? 'Only a few straight edges were found, so check it.'
+    : found === 'none' ? 'No straight edges were found. Use the sliders.'
+    : found === 'off' ? 'Straighten is off; sliders adjust this photo only.'
+    : 'Looking for straight edges…'
+  return (
+    <div className="straighten-panel" role="group" aria-label="Straighten this photo">
+      <p className="straighten-note">{note} Up / down fixes walls that lean in when the camera pointed up or down.</p>
+      {SLIDERS.map((s) => (
+        <label key={s.key} className="straighten-slider">
+          <span>{s.label}</span>
+          <input type="range" min={s.min} max={s.max} step={s.step} value={value[s.key]}
+            onChange={(e) => onChange({ ...value, [s.key]: Number(e.target.value) })} />
+          <output>{s.show(value[s.key])}</output>
+        </label>
+      ))}
+      <div className="straighten-actions">
+        <button type="button" className="btn" disabled={!manual} onClick={onReset}>Back to automatic</button>
+        <button type="button" className="btn" onClick={() => onChange(NO_STRAIGHTEN)}>No straightening</button>
+        <button type="button" className="btn" onClick={onDone}>Done</button>
+      </div>
+    </div>
+  )
 }
