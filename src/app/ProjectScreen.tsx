@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Photo } from '../projects/db'
 import { repo } from '../projects/repo'
 import { UploadPanel } from '../photo/UploadPanel'
 import { usePhotoImage } from '../photo/usePhotoImage'
-import { Viewer, type ViewerHandle } from '../viewer/Viewer'
+import { Viewer, type PointerTool, type ViewerHandle } from '../viewer/Viewer'
 import type { Point } from '../viewer/transform'
 import { gainsFromSample, grayWorldGains } from '../color/whiteBalance'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { PhotoTip } from '../ui/PhotoTip'
-import { IconBack, IconDrop, IconFit, IconMinus, IconPlus, IconSwatches, IconTrash } from '../ui/icons'
+import { IconBack, IconDrop, IconFit, IconMinus, IconPlus, IconRoller, IconSwatches, IconTrash } from '../ui/icons'
 import { ColorPanel, type ColorTab } from '../colors/ColorPanel'
 import { sampleAverage } from '../color/sample'
 import { rgbToHex } from '../color/lab'
@@ -17,6 +17,14 @@ import { useObjectUrl } from '../ui/useObjectUrl'
 import { navigate } from './router'
 import { WhiteBalancePanel } from './WhiteBalancePanel'
 import { SAMPLE_MESSAGES } from './sampleMessages'
+import { useCatalog } from '../catalog/useCatalog'
+import type { Surface } from '../projects/db'
+import { usePaintController } from '../paint/usePaintController'
+import { SurfacesPanel } from '../paint/SurfacesPanel'
+import { colorOf } from '../paint/surfaceColor'
+import { MAX_BRUSH, MIN_BRUSH, ToolDock, type ShapeMode, type Tool } from '../paint/ToolDock'
+import { CompareButtons, SplitDivider } from '../paint/CompareControls'
+import { pressureRadius, type Pt } from '../mask'
 
 export function ProjectScreen({ projectId, photoId }: { projectId: string; photoId?: string }) {
   const project = useLiveQuery(() => db.projects.get(projectId), [projectId], null)
@@ -24,6 +32,8 @@ export function ProjectScreen({ projectId, photoId }: { projectId: string; photo
   const selected = photos?.find((p) => p.id === photoId) ?? photos?.[0]
 
   const select = useCallback((id: string) => navigate({ name: 'project', projectId, photoId: id }, true), [projectId])
+  // Every room starts with Walls, Trim, Ceiling and Doors.
+  useEffect(() => { void repo.ensureSurfaces(projectId) }, [projectId])
 
   if (project === undefined) {
     return (
@@ -95,8 +105,17 @@ function PhotoThumb({ photo, active, onSelect }: { photo: Photo; active: boolean
   )
 }
 
-/** Colour panel state that carries over when switching photos in a room. */
-let colorUi: { open: boolean; tab: ColorTab; hex: string } = { open: false, tab: 'browse', hex: '' }
+type PanelKind = 'colors' | 'paint' | null
+
+/** Panel and tool state that carries over when switching photos in a room. */
+let workspaceUi: { panel: PanelKind; tab: ColorTab; hex: string; tool: Tool; brush: number; shapeMode: ShapeMode } = {
+  panel: null, tab: 'browse', hex: '', tool: 'brush', brush: 40, shapeMode: 'add',
+}
+/** Once an Apple Pencil is used, fingers move the photo and only the pencil paints (like drawing apps). */
+let pencilSeen = false
+
+const isTyping = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
 
 function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => void }) {
   // `undefined` while loading; `{ wb: undefined }` once loaded if the step hasn't been done yet.
@@ -114,16 +133,65 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
   const wbOpen = wbOpenState ?? wbStepPending
   const [wbMessage, setWbMessage] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [colorsOpenState, setColorsOpen] = useState(colorUi.open)
+  const [panelState, setPanel] = useState<PanelKind>(workspaceUi.panel)
   // The white-balance step (e.g. for a new photo) takes the space while it's open.
-  const colorsOpen = colorsOpenState && !wbOpen
-  const [colorTab, setColorTab] = useState<ColorTab>(colorUi.tab)
-  const [matchHex, setMatchHex] = useState(colorUi.hex)
+  const panel = wbOpen ? null : panelState
+  const [colorTab, setColorTab] = useState<ColorTab>(workspaceUi.tab)
+  const [matchHex, setMatchHex] = useState(workspaceUi.hex)
   const [picking, setPicking] = useState(false)
   const [pickPoint, setPickPoint] = useState<Point | null>(null)
-  useEffect(() => { colorUi = { open: colorsOpenState, tab: colorTab, hex: matchHex } }, [colorsOpenState, colorTab, matchHex])
 
-  const openColors = () => { setWbOpen(false); setColorsOpen(true) }
+  // ----- paint state -----
+  const { catalog } = useCatalog()
+  const surfaces = useLiveQuery(() => repo.listSurfaces(photo.projectId), [photo.projectId], [] as Surface[])
+  const paint = usePaintController(photo.id, image)
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [assigning, setAssigning] = useState<Surface | null>(null)
+  // While choosing a colour, the colour being looked at is shown on the surface.
+  const [preview, setPreview] = useState<string | null>(null)
+  useEffect(() => { if (!assigning) setPreview(null) }, [assigning])
+  const [tool, setTool] = useState<Tool>(workspaceUi.tool)
+  const [brush, setBrush] = useState(workspaceUi.brush)
+  const [shapeMode, setShapeMode] = useState<ShapeMode>(workspaceUi.shapeMode)
+  const [shape, setShape] = useState<Pt[]>([])
+  const [compare, setCompare] = useState(false)
+  const [split, setSplit] = useState(0.5)
+  const [holdBefore, setHoldBefore] = useState(false)
+  const [pencilHint, setPencilHint] = useState(false)
+  const hover = useRef<{ p: Point; scale: number } | null>(null)
+  useEffect(() => {
+    workspaceUi = { panel: panelState, tab: colorTab, hex: matchHex, tool, brush, shapeMode }
+  }, [panelState, colorTab, matchHex, tool, brush, shapeMode])
+
+  const editing = panel === 'paint' && !!activeId && !!paint
+  const activeSurface = surfaces.find((s) => s.id === activeId) ?? null
+
+  // Keep the controller in sync with surface colours and the surface being edited.
+  const paintSpecs = useMemo(
+    () => surfaces.map((s) => ({
+      id: s.id,
+      hex: (assigning?.id === s.id && preview) || colorOf(catalog, s)?.hex,
+      sheen: s.sheen,
+      hidden: s.hidden && assigning?.id !== s.id,
+    })),
+    [surfaces, catalog, assigning, preview],
+  )
+  useEffect(() => { paint?.setSurfaces(paintSpecs) }, [paint, paintSpecs])
+  useEffect(() => { paint?.setActive(panel === 'paint' || assigning ? activeId : null) }, [paint, panel, activeId, assigning])
+  useEffect(() => {
+    if (!paint) return
+    paint.setRedraw(() => viewer.current?.redraw())
+  }, [paint])
+  useEffect(() => { if (activeId && !surfaces.some((s) => s.id === activeId)) setActiveId(null) }, [surfaces, activeId])
+  useEffect(() => setShape([]), [activeId, tool, panel])
+
+  const openPanel = (k: PanelKind) => {
+    if (k) setWbOpen(false)
+    setPanel(k)
+    setPicking(false)
+    setAssigning(null)
+  }
+
   const pickColor = useCallback(
     (p: Point) => {
       if (!image) return
@@ -141,11 +209,26 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
     [image],
   )
 
+  const previewColor = useCallback((c: { hex: string } | null) => setPreview(c?.hex ?? null), [])
+
+  const finishShape = useCallback((pts: Pt[]) => {
+    if (paint && pts.length >= 3) paint.applyPolygon(pts, shapeMode)
+    setShape([])
+  }, [paint, shapeMode])
+
+  const shaping = editing && tool === 'shape'
   const sampling = wbOpen || picking
   const onTap = useCallback(
-    (p: Point) => {
+    (p: Point, scale: number) => {
       if (!image) return
       if (picking) return pickColor(p)
+      if (shaping) {
+        const first = shape[0]
+        if (first && shape.length >= 3 && Math.hypot(first.x - p.x, first.y - p.y) * scale < 24) return finishShape(shape)
+        const x = Math.min(image.base.width, Math.max(0, p.x)), y = Math.min(image.base.height, Math.max(0, p.y))
+        setShape((s) => [...s, { x, y }])
+        return
+      }
       if (p.x < 0 || p.y < 0 || p.x >= image.base.width || p.y >= image.base.height) {
         setWbMessage(SAMPLE_MESSAGES.empty)
         return
@@ -158,12 +241,43 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       setWbMessage(null)
       void repo.setWhiteBalance(photo.id, { mode: 'sample', gains: res.gains, enabled: true, samplePoint: { x: p.x, y: p.y } })
     },
-    [image, photo.id, picking, pickColor],
+    [image, photo.id, picking, pickColor, shaping, shape, finishShape],
   )
+
+  // Brush and eraser.
+  const brushing = editing && (tool === 'brush' || tool === 'erase')
+  const pointerTool = useMemo<PointerTool | undefined>(() => {
+    if (!brushing || !paint) return undefined
+    const mode = tool === 'erase' ? 'erase' : 'add'
+    const radius = (info: { pointerType: string; pressure: number; scale: number }) => pressureRadius(brush / 2, info.pointerType, info.pressure) / info.scale
+    return {
+      accepts(type) {
+        if (type === 'pen') {
+          if (!pencilSeen) { pencilSeen = true; setPencilHint(true) }
+          return true
+        }
+        return !(type === 'touch' && pencilSeen)
+      },
+      down: (p, info) => paint.beginStroke(p, radius(info), mode),
+      move: (p, info) => paint.extendStroke(p, radius(info)),
+      up: () => paint.endStroke(),
+      cancel: () => paint.cancelStroke(),
+    }
+  }, [brushing, paint, tool, brush])
+  useEffect(() => {
+    if (!pencilHint) return
+    const t = setTimeout(() => setPencilHint(false), 4000)
+    return () => clearTimeout(t)
+  }, [pencilHint])
+
+  const onHover = useCallback((p: Point | null, scale: number) => {
+    hover.current = p ? { p, scale } : null
+    viewer.current?.redraw()
+  }, [])
 
   const drawOverlay = useCallback(
     (ctx: CanvasRenderingContext2D, _v: unknown, toScreen: (p: Point) => Point) => {
-      if (colorsOpen && colorTab === 'match' && pickPoint && !wbOpen) {
+      if (panel === 'colors' && colorTab === 'match' && pickPoint && !wbOpen) {
         const s = toScreen(pickPoint)
         ctx.lineWidth = 3
         ctx.fillStyle = matchHex
@@ -177,6 +291,34 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
         ctx.beginPath(); ctx.arc(s.x, s.y, 2.5, 0, Math.PI * 2); ctx.stroke()
         return
       }
+      if (shaping && shape.length) {
+        const pts = shape.map(toScreen)
+        ctx.lineJoin = 'round'
+        for (const [w, c] of [[4, 'rgba(0,0,0,0.5)'], [2, '#fff']] as const) {
+          ctx.lineWidth = w
+          ctx.strokeStyle = c
+          ctx.beginPath()
+          pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)))
+          ctx.stroke()
+        }
+        pts.forEach((p, i) => {
+          const r = i === 0 && pts.length >= 3 ? 10 : 5
+          ctx.fillStyle = i === 0 && pts.length >= 3 ? 'rgba(255,255,255,0.35)' : '#fff'
+          ctx.strokeStyle = 'rgba(0,0,0,0.6)'
+          ctx.lineWidth = 1.5
+          ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+        })
+      }
+      const h = hover.current
+      if (brushing && h) {
+        const s = toScreen(h.p)
+        const r = brush / 2
+        ctx.lineWidth = 1.5
+        ctx.strokeStyle = 'rgba(0,0,0,0.55)'
+        ctx.beginPath(); ctx.arc(s.x, s.y, r + 1, 0, Math.PI * 2); ctx.stroke()
+        ctx.strokeStyle = '#fff'
+        ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, Math.PI * 2); ctx.stroke()
+      }
       if (!wbOpen || !wb || wb.mode !== 'sample' || !wb.samplePoint) return
       const s = toScreen(wb.samplePoint)
       ctx.lineWidth = 2
@@ -185,10 +327,53 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       ctx.strokeStyle = '#fff'
       ctx.beginPath(); ctx.arc(s.x, s.y, 9, 0, Math.PI * 2); ctx.stroke()
     },
-    [wbOpen, wb, colorsOpen, colorTab, pickPoint, matchHex],
+    [wbOpen, wb, panel, colorTab, pickPoint, matchHex, shaping, shape, brushing, brush],
   )
 
+  // Keyboard shortcuts (desktop).
+  const hasPaint = !!paint?.hasPaint
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (isTyping(e.target) || document.querySelector('dialog[open]')) return
+      const mod = e.metaKey || e.ctrlKey
+      const k = e.key.toLowerCase()
+      if (mod && k === 'z' && paint) {
+        e.preventDefault()
+        if (e.shiftKey) paint.redo()
+        else paint.undo()
+        return
+      }
+      if (mod && k === 'y' && paint) { e.preventDefault(); paint.redo(); return }
+      if (mod || e.altKey) return
+      if (e.key === '\\' && hasPaint) { setHoldBefore(true); return }
+      if (k === 'c' && hasPaint && !e.repeat) { setCompare((c) => !c); return }
+      if (!editing) return
+      if (k === 'v') setTool('move')
+      else if (k === 'b') setTool('brush')
+      else if (k === 'e') setTool('erase')
+      else if (k === 'p') setTool('shape')
+      else if (e.key === '[') setBrush((b) => Math.max(MIN_BRUSH, Math.round(b / 1.2)))
+      else if (e.key === ']') setBrush((b) => Math.min(MAX_BRUSH, Math.round(b * 1.2)))
+      else if (e.key === 'Enter' && shaping && shape.length >= 3) finishShape(shape)
+      else if (e.key === 'Backspace' && shaping && shape.length) setShape((s) => s.slice(0, -1))
+      else if (e.key === 'Escape' && shaping && shape.length) setShape([])
+      else return
+      e.preventDefault()
+    }
+    const up = (e: KeyboardEvent) => { if (e.key === '\\') setHoldBefore(false) }
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+    }
+  }, [paint, editing, hasPaint, shaping, shape, finishShape])
+  useEffect(() => { if (!hasPaint) { setCompare(false); setHoldBefore(false) } }, [hasPaint])
+
   const wbApplied = wb && wb.mode !== 'none'
+  const showBefore = holdBefore && hasPaint
+  const after = paint?.after ?? null
+  const source = image ? (showBefore ? image.display : after ?? image.display) : null
 
   return (
     <main className="workspace">
@@ -210,12 +395,16 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
             </label>
           )}
           {!wbOpen && (
-            <button type="button" className="btn" onClick={() => { setWbMessage(null); setPicking(false); setColorsOpen(false); setWbOpen(true) }}>
+            <button type="button" className="btn" onClick={() => { setWbMessage(null); openPanel(null); setWbOpen(true) }}>
               <IconDrop /> White balance
             </button>
           )}
-          <button type="button" className={colorsOpen ? 'btn btn-primary' : 'btn'} aria-pressed={colorsOpen}
-            onClick={() => (colorsOpen ? (setColorsOpen(false), setPicking(false)) : openColors())}>
+          <button type="button" className={panel === 'paint' ? 'btn btn-primary' : 'btn'} aria-pressed={panel === 'paint'}
+            onClick={() => openPanel(panel === 'paint' ? null : 'paint')}>
+            <IconRoller /> Paint
+          </button>
+          <button type="button" className={panel === 'colors' && !assigning ? 'btn btn-primary' : 'btn'} aria-pressed={panel === 'colors' && !assigning}
+            onClick={() => openPanel(panel === 'colors' && !assigning ? null : 'colors')}>
             <IconSwatches /> Colors
           </button>
           <button type="button" className="icon-btn" aria-label="Delete photo" onClick={() => setConfirmDelete(true)}><IconTrash /></button>
@@ -226,20 +415,53 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
       <div className="stage">
         <Viewer
           ref={viewer}
-          source={image?.display ?? null}
+          source={source}
           imageSize={image ? { width: image.base.width, height: image.base.height } : null}
-          version={image?.version}
-          onTap={sampling ? onTap : undefined}
+          version={(image?.version ?? 0) * 1000 + (after ? 1 : 0)}
+          onTap={sampling || shaping ? onTap : undefined}
+          pointerTool={pointerTool}
+          onHover={brushing ? onHover : undefined}
+          beforeSource={image?.display}
+          split={compare && !showBefore && hasPaint ? split : null}
+          drawImageSpace={(editing || assigning) && !showBefore ? (ctx) => paint?.drawActive(ctx) : undefined}
           drawOverlay={drawOverlay}
-          cursor={sampling ? 'crosshair' : undefined}
+          cursor={sampling || shaping ? 'crosshair' : brushing ? 'none' : undefined}
           label={`Photo: ${photo.name}`}
         />
+        {compare && hasPaint && !showBefore && <SplitDivider split={split} onSplit={setSplit} />}
+        {hasPaint && !wbOpen && (
+          <CompareButtons compare={compare} onCompare={setCompare} onHold={setHoldBefore} />
+        )}
+        {showBefore && <div className="stage-hint" role="status">Before</div>}
         {!image && !error && <div className="stage-status" role="status">Loading photo…</div>}
         {error && <div className="stage-status error" role="alert">{error}</div>}
+        {paint?.error && <div className="stage-status error" role="alert">{paint.error}</div>}
         {picking && <div className="stage-hint" role="status">Tap the photo to pick a color</div>}
+        {pencilHint && <div className="stage-hint" role="status">Apple Pencil paints; fingers move the photo</div>}
+        {editing && activeSurface && (
+          <ToolDock
+            surfaceName={activeSurface.name}
+            tool={tool}
+            onTool={setTool}
+            size={brush}
+            onSize={setBrush}
+            shapeMode={shapeMode}
+            onShapeMode={setShapeMode}
+            shapePoints={shape.length}
+            onFinishShape={() => finishShape(shape)}
+            onCancelShape={() => setShape([])}
+            canUndo={paint.canUndo}
+            canRedo={paint.canRedo}
+            onUndo={() => paint.undo()}
+            onRedo={() => paint.redo()}
+            showArea={paint.showArea}
+            onShowArea={(on) => paint.setShowArea(on)}
+            onDone={() => setActiveId(null)}
+          />
+        )}
       </div>
 
-      {colorsOpen && (
+      {panel === 'colors' && (
         <ColorPanel
           tab={colorTab}
           onTab={(t) => { setColorTab(t); if (t !== 'match') setPicking(false) }}
@@ -248,7 +470,37 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
           picking={picking}
           canPick={!!image}
           onPick={() => setPicking((p) => !p)}
-          onClose={() => { setColorsOpen(false); setPicking(false) }}
+          onClose={() => openPanel(null)}
+          assign={assigning ? {
+            surfaceName: assigning.name,
+            currentCode: assigning.colorCode,
+            onAssign: (c) => {
+              void repo.updateSurface(assigning.id, { colorCode: c.code })
+              setAssigning(null)
+              setPicking(false)
+              setPanel('paint')
+            },
+            onCancel: () => { setAssigning(null); setPicking(false); setPanel('paint') },
+            onPreview: previewColor,
+          } : undefined}
+        />
+      )}
+      {panel === 'paint' && (
+        <SurfacesPanel
+          surfaces={surfaces}
+          catalog={catalog}
+          activeId={activeId}
+          hasArea={(id) => !!paint?.hasArea(id)}
+          onActivate={(id) => {
+            setActiveId(id)
+            if (id && paint && !paint.hasArea(id) && tool === 'move') setTool('brush')
+          }}
+          onChooseColor={(s) => { setAssigning(s); setPicking(false); setPanel('colors') }}
+          onUpdate={(id, patch) => void repo.updateSurface(id, patch)}
+          onClearArea={(id) => paint?.clearArea(id)}
+          onDelete={(id) => { if (id === activeId) setActiveId(null); void repo.deleteSurface(id) }}
+          onAdd={async (name) => setActiveId((await repo.addSurface(photo.projectId, name)).id)}
+          onClose={() => openPanel(null)}
         />
       )}
       </div>

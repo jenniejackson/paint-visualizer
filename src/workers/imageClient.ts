@@ -38,7 +38,7 @@ function getWorker(): Worker | null {
   return worker
 }
 
-function call<T>(req: DistributiveOmit<WorkerRequest, 'id'>, transfer: Transferable[] = []): Promise<T> | null {
+export function call<T>(req: DistributiveOmit<WorkerRequest, 'id'>, transfer: Transferable[] = []): Promise<T> | null {
   const w = getWorker()
   if (!w) return null
   const id = nextId++

@@ -47,9 +47,11 @@ interface Props {
   onSelect: (c: CatalogColor) => void
   onFindSimilar: () => void
   onBack: () => void
+  /** Primary action when choosing a colour for a surface. */
+  use?: { label: string; current: boolean; onUse: () => void }
 }
 
-export function ColorDetail({ catalog, color, favorite, onToggleFavorite, onSelect, onFindSimilar, onBack }: Props) {
+export function ColorDetail({ catalog, color, favorite, onToggleFavorite, onSelect, onFindSimilar, onBack, use }: Props) {
   const strip = useMemo(() => stripFor(catalog, color), [catalog, color])
   return (
     <article className="detail" aria-label={`${color.name} ${color.code}`}>
@@ -86,6 +88,9 @@ export function ColorDetail({ catalog, color, favorite, onToggleFavorite, onSele
             {color.collection && <div><dt>Collection</dt><dd>{color.collection}</dd></div>}
           </dl>
           {color.retired && <p className="retired-note">Retired from Behr's chip display. Stores may still be able to mix it by name or code.</p>}
+          {use && (
+            <button type="button" className="btn btn-primary use-color" disabled={use.current} onClick={use.onUse}>{use.label}</button>
+          )}
           <div className="detail-actions">
             <button type="button" className={favorite ? 'btn fav on' : 'btn fav'} aria-pressed={favorite} onClick={onToggleFavorite}>
               <IconStar filled={favorite} /> {favorite ? 'Favorite' : 'Add to favorites'}

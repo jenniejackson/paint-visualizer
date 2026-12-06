@@ -1,5 +1,15 @@
 /** Project and photo operations. All writes bump the project's `updatedAt` (autosave). */
-import { db as defaultDb, type PaintDB, type Photo, type Project, type WhiteBalance } from './db'
+import { db as defaultDb, type PaintDB, type Photo, type Project, type Surface, type SurfaceKind, type WhiteBalance } from './db'
+import type { Sheen } from '../color/recolor'
+import { decodeMask, encodeMask, isMaskEmpty, type Mask } from '../mask'
+
+/** The surfaces every room starts with, and their usual sheens. */
+export const DEFAULT_SURFACES: { name: string; kind: SurfaceKind; sheen: Sheen }[] = [
+  { name: 'Walls', kind: 'walls', sheen: 'eggshell' },
+  { name: 'Trim', kind: 'trim', sheen: 'semi-gloss' },
+  { name: 'Ceiling', kind: 'ceiling', sheen: 'flat' },
+  { name: 'Doors', kind: 'door', sheen: 'semi-gloss' },
+]
 
 /** How many recently used colours to keep. */
 export const MAX_RECENTS = 24
@@ -35,9 +45,11 @@ export function makeRepo(db: PaintDB) {
     },
 
     async deleteProject(id: string): Promise<void> {
-      await db.transaction('rw', [db.projects, db.photos, db.photoSettings], async () => {
+      await db.transaction('rw', [db.projects, db.photos, db.photoSettings, db.surfaces, db.masks], async () => {
         const photoIds = await db.photos.where('projectId').equals(id).primaryKeys()
         await db.photoSettings.bulkDelete(photoIds)
+        await db.masks.where('photoId').anyOf(photoIds).delete()
+        await db.surfaces.where('projectId').equals(id).delete()
         await db.photos.where('projectId').equals(id).delete()
         await db.projects.delete(id)
       })
@@ -109,11 +121,84 @@ export function makeRepo(db: PaintDB) {
       return db.recents.clear()
     },
 
+    /** Surfaces in paint order. Creates Walls/Trim/Ceiling/Doors the first time. */
+    async ensureSurfaces(projectId: string): Promise<Surface[]> {
+      return db.transaction('rw', db.surfaces, async () => {
+        const existing = await db.surfaces.where('projectId').equals(projectId).toArray()
+        if (existing.length) return existing.sort((a, b) => a.order - b.order)
+        const now = Date.now()
+        const created = DEFAULT_SURFACES.map((d, i): Surface => ({ id: newId(), projectId, ...d, hidden: false, order: i, createdAt: now }))
+        await db.surfaces.bulkAdd(created)
+        return created
+      })
+    },
+
+    async listSurfaces(projectId: string): Promise<Surface[]> {
+      const list = await db.surfaces.where('projectId').equals(projectId).toArray()
+      return list.sort((a, b) => a.order - b.order)
+    },
+
+    async addSurface(projectId: string, name: string): Promise<Surface> {
+      return db.transaction('rw', db.projects, db.surfaces, async () => {
+        const list = await db.surfaces.where('projectId').equals(projectId).toArray()
+        const order = list.reduce((m, s) => Math.max(m, s.order), -1) + 1
+        const surface: Surface = {
+          id: newId(), projectId, name: name.trim() || 'New surface', kind: 'custom',
+          sheen: 'eggshell', hidden: false, order, createdAt: Date.now(),
+        }
+        await db.surfaces.add(surface)
+        await touch(projectId)
+        return surface
+      })
+    },
+
+    async updateSurface(id: string, patch: Partial<Pick<Surface, 'name' | 'colorCode' | 'sheen' | 'hidden'>>): Promise<void> {
+      await db.transaction('rw', db.projects, db.surfaces, async () => {
+        const s = await db.surfaces.get(id)
+        if (!s) return
+        const next = { ...patch }
+        if (next.name !== undefined) next.name = next.name.trim() || s.name
+        await db.surfaces.update(id, next)
+        await touch(s.projectId)
+      })
+    },
+
+    /** Deletes the surface and its painted areas in every photo of the room. */
+    async deleteSurface(id: string): Promise<void> {
+      await db.transaction('rw', db.projects, db.surfaces, db.masks, async () => {
+        const s = await db.surfaces.get(id)
+        if (!s) return
+        await db.masks.where('surfaceId').equals(id).delete()
+        await db.surfaces.delete(id)
+        await touch(s.projectId)
+      })
+    },
+
+    async loadMasks(photoId: string): Promise<Map<string, Mask>> {
+      const rows = await db.masks.where('photoId').equals(photoId).toArray()
+      return new Map(rows.map((r) => [r.surfaceId, decodeMask(r.rle, r.width, r.height)]))
+    },
+
+    /** Save (or, if empty, remove) one surface's area in one photo. */
+    async saveMask(photoId: string, surfaceId: string, mask: Mask): Promise<void> {
+      const empty = isMaskEmpty(mask)
+      const rle = empty ? null : encodeMask(mask)
+      await db.transaction('rw', db.photos, db.surfaces, db.masks, async () => {
+        // A late save for a photo or surface deleted meanwhile must not leave a stray mask behind.
+        if (empty || !(await db.photos.where('id').equals(photoId).count()) || !(await db.surfaces.get(surfaceId))) {
+          await db.masks.delete([photoId, surfaceId])
+          return
+        }
+        await db.masks.put({ photoId, surfaceId, width: mask.width, height: mask.height, rle: rle!, updatedAt: Date.now() })
+      })
+    },
+
     async deletePhoto(photoId: string): Promise<void> {
-      await db.transaction('rw', [db.projects, db.photos, db.photoSettings], async () => {
+      await db.transaction('rw', [db.projects, db.photos, db.photoSettings, db.masks], async () => {
         const photo = await db.photos.get(photoId)
         if (!photo) return
         await db.photoSettings.delete(photoId)
+        await db.masks.where('photoId').equals(photoId).delete()
         await db.photos.delete(photoId)
         await touch(photo.projectId)
       })
