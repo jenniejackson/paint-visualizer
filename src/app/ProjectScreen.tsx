@@ -285,6 +285,12 @@ function PhotoWorkspace({ photo, onDeleted }: { photo: Photo; onDeleted: () => v
   useEffect(() => { if (panel !== 'cleanup') releaseCleanup() }, [panel])
   useEffect(() => { if (!cleaning) setHoldOriginal(false) }, [cleaning])
   useEffect(() => { viewer.current?.redraw() }, [cleanup.version])
+  // An outline that arrives after leaving Tap (it can take a few seconds on iPad) becomes marks too,
+  // so the eraser and brush work on it.
+  const { keepSelection } = cleanup
+  useEffect(() => {
+    if (cleaning && cleanupTool !== 'select' && select.mask && keepSelection()) { clearSelection(); setSelectInclude(true) }
+  }, [cleaning, cleanupTool, select.mask, keepSelection, clearSelection])
   // Leaving Tap keeps its outline as marks, so the brush can add to it and the eraser trim it.
   const switchCleanupTool = (t: CleanupTool) => {
     if (t !== 'select' && cleanup.keepSelection()) { clearSelection(); setSelectInclude(true) }
