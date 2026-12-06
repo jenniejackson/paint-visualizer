@@ -1,9 +1,12 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Project } from '../projects/db'
 import { repo, requestPersistentStorage } from '../projects/repo'
+import { backupFileName, BackupError, exportRoom, importRoom } from '../projects/backup'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
-import { IconPhoto, IconPlus, IconTrash } from '../ui/icons'
+import { IconDownload, IconPhoto, IconPlus, IconTrash, IconUpload } from '../ui/icons'
+import { saveFile } from '../ui/saveFile'
+import { InstallTip } from './InstallTip'
 import { useObjectUrl } from '../ui/useObjectUrl'
 import { navigate } from './router'
 
@@ -12,6 +15,32 @@ export function HomeScreen() {
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
   const [toDelete, setToDelete] = useState<Project | null>(null)
+  const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  const backUp = async (p: Project) => {
+    setStatus({ text: `Saving a backup of ${p.name}…` })
+    try {
+      const file = await exportRoom(db, p.id)
+      const saved = await saveFile(file, backupFileName(p.name), p.name)
+      setStatus(saved ? { text: `Backup of ${p.name} saved. Open it here, or in another browser, with Open a backup.` } : null)
+    } catch (err) {
+      console.error(err)
+      setStatus({ text: `The backup couldn't be made. ${err instanceof Error ? err.message : ''}`.trim(), error: true })
+    }
+  }
+
+  const restore = async (file: File) => {
+    setStatus({ text: `Opening ${file.name}…` })
+    try {
+      const p = await importRoom(db, file)
+      void requestPersistentStorage()
+      setStatus({ text: `${p.name} was added from the backup.` })
+    } catch (err) {
+      console.error(err)
+      setStatus({ text: err instanceof BackupError ? err.message : "That backup couldn't be opened. It may be damaged, or this device may be low on space.", error: true })
+    }
+  }
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -26,6 +55,14 @@ export function HomeScreen() {
     <div className="screen home">
       <header className="topbar">
         <h1 className="app-title">Paint Visualizer</h1>
+        <button type="button" className="btn" onClick={() => fileRef.current?.click()} title="Add a room from a backup file">
+          <IconUpload /> Open a backup
+        </button>
+        <input ref={fileRef} type="file" hidden onChange={(e) => {
+          const f = e.target.files?.[0]
+          e.target.value = ''
+          if (f) void restore(f)
+        }} />
         {!creating && (
           <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
             <IconPlus /> New room
@@ -34,6 +71,13 @@ export function HomeScreen() {
       </header>
 
       <main className="home-main">
+        <InstallTip />
+        {status && (
+          <p className={status.error ? 'home-status error' : 'home-status'} role={status.error ? 'alert' : 'status'}>
+            <span>{status.text}</span>
+            <button type="button" className="icon-btn" aria-label="Dismiss" onClick={() => setStatus(null)}>×</button>
+          </p>
+        )}
         {creating && (
           <form className="new-room card" onSubmit={create}>
             <label htmlFor="room-name">Room name</label>
@@ -50,6 +94,7 @@ export function HomeScreen() {
             <IconPhoto width={48} height={48} />
             <h2>Preview paint colors on your own rooms</h2>
             <p>Start a room, add a few photos, and everything is saved on this device. Nothing is uploaded anywhere.</p>
+            <p>Moving rooms from another browser? Save a backup there, then use <strong>Open a backup</strong> here.</p>
             <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
               <IconPlus /> New room
             </button>
@@ -59,7 +104,7 @@ export function HomeScreen() {
         {projects && projects.length > 0 && (
           <ul className="project-grid" aria-label="Rooms">
             {projects.map((p) => (
-              <ProjectCard key={p.id} project={p} onDelete={() => setToDelete(p)} />
+              <ProjectCard key={p.id} project={p} onDelete={() => setToDelete(p)} onBackUp={() => void backUp(p)} />
             ))}
           </ul>
         )}
@@ -68,7 +113,7 @@ export function HomeScreen() {
       <ConfirmDialog
         open={!!toDelete}
         title={`Delete “${toDelete?.name}”?`}
-        message="This removes the room and all its photos from this device. It can't be undone."
+        message="This removes the room and all its photos from this device. It can't be undone. To keep a copy, save a backup first."
         confirmLabel="Delete room"
         danger
         onCancel={() => setToDelete(null)}
@@ -81,7 +126,7 @@ export function HomeScreen() {
   )
 }
 
-function ProjectCard({ project, onDelete }: { project: Project; onDelete: () => void }) {
+function ProjectCard({ project, onDelete, onBackUp }: { project: Project; onDelete: () => void; onBackUp: () => void }) {
   const info = useLiveQuery(async () => {
     const first = await db.photos.where('[projectId+createdAt]').between([project.id, -Infinity], [project.id, Infinity]).first()
     const count = await db.photos.where('projectId').equals(project.id).count()
@@ -101,9 +146,14 @@ function ProjectCard({ project, onDelete }: { project: Project; onDelete: () => 
           </span>
         </div>
       </a>
-      <button type="button" className="icon-btn" aria-label={`Delete ${project.name}`} onClick={onDelete}>
-        <IconTrash />
-      </button>
+      <div className="project-actions">
+        <button type="button" className="icon-btn" aria-label={`Save a backup of ${project.name}`} title="Save a backup" onClick={onBackUp}>
+          <IconDownload />
+        </button>
+        <button type="button" className="icon-btn" aria-label={`Delete ${project.name}`} title="Delete room" onClick={onDelete}>
+          <IconTrash />
+        </button>
+      </div>
     </li>
   )
 }

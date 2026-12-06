@@ -46,3 +46,6 @@ export const IconBookmark = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><p
 export const IconPrint = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M7 9V3.5h10V9M7 17H4.5V9h15v8H17" /><rect x="7" y="13.5" width="10" height="7" /></svg>
 export const IconCopy = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><rect x="8.5" y="8.5" width="11" height="12" rx="1.5" /><path d="M15.5 8.5V5a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 5v9.5A1.5 1.5 0 0 0 6 16h2.5" /></svg>
 export const IconDownload = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14" /></svg>
+export const IconUpload = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M5 19.5h14" /></svg>
+export const IconKeyboard = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6 10h.01M9 10h.01M12 10h.01M15 10h.01M18 10h.01M7 14h10" /></svg>
+export const IconShare = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M12 14V3.5M8 7.5l4-4 4 4M7 11H5.5v9.5h13V11H17" /></svg>

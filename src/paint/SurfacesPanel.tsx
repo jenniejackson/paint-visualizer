@@ -10,6 +10,7 @@ import { colorOf } from './surfaceColor'
 import { SHEENS, SHEEN_LABELS, type Sheen } from '../color/recolor'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { IconClose, IconEye, IconEyeOff, IconPlus } from '../ui/icons'
+import { TAP } from '../ui/pointer'
 
 interface Props {
   surfaces: Surface[]
@@ -111,7 +112,7 @@ function SurfaceRow({ surface: s, active, painted, catalog, onActivate, onChoose
           <p className="surface-hint">
             {painted
               ? 'Use Select or the brush to add more, and the eraser to tidy edges.'
-              : `Tap the ${s.name.toLowerCase()} in the photo with Select, or brush over it. Shape is handy for straight edges.`}
+              : `${TAP} the ${s.name.toLowerCase()} in the photo with Select, or brush over it. Shape is handy for straight edges.`}
           </p>
           <div className="surface-actions">
             <button type="button" className="btn btn-primary" onClick={() => onChooseColor(s)}>{color ? 'Change color' : 'Choose color'}</button>

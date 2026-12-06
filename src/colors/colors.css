@@ -205,3 +205,8 @@
 @media (min-width: 1280px) {
   .color-panel { width: 440px; }
 }
+
+/* With a mouse, sideways-scrolling rows are hard to reach: let them wrap. */
+@media (hover: hover) and (pointer: fine) {
+  .families { flex-wrap: wrap; overflow-x: visible; }
+}

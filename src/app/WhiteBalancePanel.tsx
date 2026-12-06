@@ -1,4 +1,5 @@
 import type { WhiteBalance } from '../projects/db'
+import { TAP, tap } from '../ui/pointer'
 
 
 interface Props {
@@ -18,10 +19,10 @@ export function WhiteBalancePanel({ wb, message, onAuto, onSkip, onDone, onRemov
     <section className="sheet" aria-label="White balance">
       <h2 className="sheet-title">Correct the lighting color</h2>
       <p>
-        Tap something that's <strong>white or neutral gray</strong> (ceiling, trim, a sheet of paper).
+        {TAP} something that's <strong>white or neutral gray</strong> (ceiling, trim, a sheet of paper).
       </p>
       {applied && !message && (
-        <p className="muted">{wb.mode === 'auto' ? 'Auto correction applied.' : 'Correction applied from your tap.'} Tap another spot to try again.</p>
+        <p className="muted">{wb.mode === 'auto' ? 'Auto correction applied.' : `Correction applied from your ${tap}.`} {TAP} another spot to try again.</p>
       )}
       {message && <p className="sheet-msg" role="status">{message}</p>}
       <div className="sheet-actions">

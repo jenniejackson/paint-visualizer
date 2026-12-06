@@ -68,7 +68,7 @@ export function ColorPanel({ tab, onTab, matchHex, onMatchHex, picking, canPick,
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
-      if (detail) back()
+      if (detail) { e.preventDefault(); back() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

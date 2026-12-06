@@ -3,6 +3,7 @@
  * listed underneath. On the iPad this opens the share sheet (Save Image puts
  * it in Photos); elsewhere it downloads a JPEG.
  */
+import { saveFile } from '../ui/saveFile'
 
 export interface LegendItem {
   /** Surface name, e.g. "Walls". */
@@ -20,6 +21,7 @@ function canvas(w: number, h: number): HTMLCanvasElement {
   c.height = h
   return c
 }
+
 
 /** Lay out legend items in rows; returns the height used. */
 function drawLegend(ctx: CanvasRenderingContext2D, items: LegendItem[], x: number, y: number, width: number, unit: number, draw: boolean): number {
@@ -99,30 +101,11 @@ export function fileName(...parts: string[]): string {
 }
 
 /**
- * Save a canvas as a JPEG: the share sheet where the browser can share files
- * (iPad: Save Image), otherwise a download. Returns false if cancelled.
+ * Save a canvas as a JPEG: the share sheet on the iPad (Save Image puts it
+ * in Photos), a download with a mouse. Returns false if cancelled.
  */
 export async function saveCanvas(c: HTMLCanvasElement, name: string): Promise<boolean> {
   const blob = await new Promise<Blob | null>((resolve) => c.toBlob(resolve, 'image/jpeg', 0.92))
   if (!blob) throw new Error('The image could not be made')
-  const file = new File([blob], name, { type: 'image/jpeg' })
-  const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean }
-  if (nav.share && nav.canShare?.({ files: [file] })) {
-    try {
-      await nav.share({ files: [file], title: name.replace(/\.jpg$/, '') })
-      return true
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return false
-      console.warn('Sharing failed; downloading instead', err)
-    }
-  }
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 10_000)
-  return true
+  return saveFile(blob, name)
 }

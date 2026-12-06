@@ -202,3 +202,8 @@
   .sample-row.off { display: none; }
   .muted, .sheen-advice, .shop-math ul { color: #444; }
 }
+
+/* With a mouse, sideways-scrolling rows are hard to reach: let them wrap. */
+@media (hover: hover) and (pointer: fine) {
+  .compare-choose, .compare-photos { flex-wrap: wrap; overflow-x: visible; }
+}

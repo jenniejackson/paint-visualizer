@@ -4,6 +4,7 @@
  */
 import type { CSSProperties } from 'react'
 import { IconBrush, IconEraser, IconHand, IconRedo, IconShape, IconUndo, IconWand } from '../ui/icons'
+import { TAP, tap, ZOOM_HOW } from '../ui/pointer'
 
 export type Tool = 'move' | 'select' | 'brush' | 'erase' | 'shape'
 export type ShapeMode = 'add' | 'erase'
@@ -94,7 +95,7 @@ export function ToolDock(p: Props) {
                 <span className="dock-note">Drag a dot to move it</span>
               </>
             ) : (
-              <span className="dock-note">Tap corners, then tap the first one</span>
+              <span className="dock-note">{TAP} corners, then {tap} the first one</span>
             )}
           </div>
         )}
@@ -113,11 +114,11 @@ export function ToolDock(p: Props) {
                 <button type="button" className="dock-text-btn strong" disabled={!p.select.hasMask} onClick={p.select.onAdd}>Add to {p.surfaceName}</button>
               </>
             ) : (
-              <span className="dock-note">Tap the {p.surfaceName.toLowerCase()} to select it</span>
+              <span className="dock-note">{TAP} the {p.surfaceName.toLowerCase()} to select it</span>
             )}
           </div>
         )}
-        {p.tool === 'move' && <span className="dock-note">Drag to move, pinch to zoom</span>}
+        {p.tool === 'move' && <span className="dock-note">Drag to move, {ZOOM_HOW}</span>}
         <label className="dock-check">
           <input type="checkbox" checked={p.showArea} onChange={(e) => p.onShowArea(e.target.checked)} />
           <span>Show area</span>
