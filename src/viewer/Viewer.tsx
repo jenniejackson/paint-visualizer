@@ -4,10 +4,16 @@
  * - iPad: one-finger drag pans, two-finger pinch zooms and pans, double-tap
  *   toggles fit / zoomed in.
  * - Desktop: drag pans, scroll wheel or trackpad pinch zooms at the pointer,
- *   double-click toggles, keyboard + / - / 0.
+ *   double-click toggles, keyboard + / - / 0. Right-drag, middle-drag or
+ *   Space-drag always pan, even with a drawing tool.
  * - `onTap` (if given) receives taps in image coordinates; double-tap zoom is
- *   disabled then so every tap counts (used for white-balance sampling).
- * - `drawOverlay` draws on top in image coordinates (masks later).
+ *   disabled then so every tap counts (white-balance sampling, polygon points).
+ * - `pointerTool` (if given) receives one-pointer drags instead of panning
+ *   (brush and eraser). A second finger cancels the stroke and pinches.
+ * - Before/after: `beforeSource` + `split` (0..1 of the width) shows the
+ *   photo without paint left of the divider.
+ * - `drawImageSpace` draws extra layers in image coordinates (the live brush
+ *   preview); `drawOverlay` draws on top in screen coordinates.
  */
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { clampView, fitView, imageToScreen, panBy, screenToImage, wheelFactor, zoomAt, type Point, type Size, type View } from './transform'
@@ -16,12 +22,37 @@ export interface ViewerHandle {
   zoomIn(): void
   zoomOut(): void
   fit(): void
+  /** Repaint now (for changes made outside React, e.g. while brushing). */
+  redraw(): void
+}
+
+export interface PointerInfo {
+  pointerType: string
+  pressure: number
+  /** Current zoom: screen px per image px. */
+  scale: number
+}
+
+export interface PointerTool {
+  /** Whether a drag with this kind of pointer should draw (otherwise it pans). */
+  accepts(pointerType: string): boolean
+  down(p: Point, info: PointerInfo): void
+  move(p: Point, info: PointerInfo): void
+  up(): void
+  cancel(): void
 }
 
 export interface ViewerProps {
   source: CanvasImageSource | null
   imageSize: Size | null
-  onTap?: (p: Point) => void
+  onTap?: (p: Point, scale: number) => void
+  pointerTool?: PointerTool
+  /** Pointer hovering (mouse, or Apple Pencil hover) in image coordinates; null when it leaves. */
+  onHover?: (p: Point | null, scale: number) => void
+  beforeSource?: CanvasImageSource | null
+  /** Before/after divider position as a fraction of the viewer width, or null for no divider. */
+  split?: number | null
+  drawImageSpace?: (ctx: CanvasRenderingContext2D) => void
   drawOverlay?: (ctx: CanvasRenderingContext2D, view: View, toScreen: (p: Point) => Point) => void
   /** Bump to force a redraw when `source` pixels change in place. */
   version?: number
@@ -34,7 +65,8 @@ const TAP_SLOP = 8 // px
 const TAP_MS = 400
 const DOUBLE_TAP_MS = 300
 
-export function Viewer({ source, imageSize, onTap, drawOverlay, version, cursor, label, ref }: ViewerProps) {
+export function Viewer(props: ViewerProps) {
+  const { source, imageSize, onTap, pointerTool, onHover, drawOverlay, version, cursor, label, ref, split, beforeSource } = props
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [viewport, setViewport] = useState<Size>({ width: 0, height: 0 })
@@ -59,9 +91,13 @@ export function Viewer({ source, imageSize, onTap, drawOverlay, version, cursor,
   // Fit when a new image arrives; re-clamp on viewport resize (e.g. iPad rotation).
   const imgKey = imageSize ? `${imageSize.width}x${imageSize.height}` : ''
   const lastImgKey = useRef('')
+  const lastFit = useRef<number | null>(null)
   useEffect(() => {
     if (!imageSize || viewport.width === 0) return
-    if (lastImgKey.current !== imgKey || !viewRef.current) {
+    const wasFitted = lastFit.current !== null && viewRef.current !== null && Math.abs(viewRef.current.scale / lastFit.current - 1) < 0.01
+    lastFit.current = fitView(imageSize, viewport).scale
+    if (lastImgKey.current !== imgKey || !viewRef.current || wasFitted) {
+      // New photo, or the whole photo was showing: keep showing all of it (e.g. when a panel opens).
       lastImgKey.current = imgKey
       setView(fitView(imageSize, viewport))
     } else {
@@ -88,17 +124,63 @@ export function Viewer({ source, imageSize, onTap, drawOverlay, version, cursor,
     [imageSize, viewport, update],
   )
 
+  // Draw. The latest props live in a ref so `redraw()` can repaint without a React render.
+  const latest = useRef(props)
+  latest.current = props
+  const frame = useRef(0)
+  const paint = useCallback(() => {
+    frame.current = 0
+    const canvas = canvasRef.current
+    const v = viewRef.current
+    const { source, imageSize, drawImageSpace, drawOverlay, split, beforeSource } = latest.current
+    if (!canvas) return
+    const dpr = window.devicePixelRatio || 1
+    const w = canvas.width, h = canvas.height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.clearRect(0, 0, w, h)
+    if (!source || !imageSize || !v) return
+    const toImage = () => {
+      ctx.setTransform(dpr * v.scale, 0, 0, dpr * v.scale, dpr * v.tx, dpr * v.ty)
+      // Smooth when shrinking; show crisp pixels when zoomed far in.
+      ctx.imageSmoothingEnabled = v.scale < 3
+      ctx.imageSmoothingQuality = 'high'
+    }
+    toImage()
+    const splitX = split != null && beforeSource ? Math.round(split * w) : null
+    if (splitX !== null && beforeSource) {
+      ctx.drawImage(beforeSource, 0, 0)
+      ctx.save()
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.beginPath()
+      ctx.rect(splitX, 0, w - splitX, h)
+      ctx.clip()
+      toImage()
+    }
+    ctx.drawImage(source, 0, 0)
+    drawImageSpace?.(ctx)
+    if (splitX !== null) ctx.restore()
+    if (drawOverlay) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      drawOverlay(ctx, v, (p) => imageToScreen(v, p))
+    }
+  }, [])
+  const redraw = useCallback(() => {
+    if (!frame.current) frame.current = requestAnimationFrame(paint)
+  }, [paint])
+
   useImperativeHandle(
     ref,
     () => ({
       zoomIn: () => update((v) => zoomAt(v, 1.5, center())),
       zoomOut: () => update((v) => zoomAt(v, 1 / 1.5, center())),
       fit: () => imageSize && setView(fitView(imageSize, viewport)),
+      redraw,
     }),
-    [update, center, imageSize, viewport],
+    [update, center, imageSize, viewport, redraw],
   )
 
-  // Draw.
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas || viewport.width === 0) return
@@ -108,51 +190,82 @@ export function Viewer({ source, imageSize, onTap, drawOverlay, version, cursor,
       canvas.width = w
       canvas.height = h
     }
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    const frame = requestAnimationFrame(() => {
-      ctx.setTransform(1, 0, 0, 1, 0, 0)
-      ctx.clearRect(0, 0, w, h)
-      if (!source || !imageSize || !view) return
-      ctx.setTransform(dpr * view.scale, 0, 0, dpr * view.scale, dpr * view.tx, dpr * view.ty)
-      // Smooth when shrinking; show crisp pixels when zoomed far in.
-      ctx.imageSmoothingEnabled = view.scale < 3
-      ctx.imageSmoothingQuality = 'high'
-      ctx.drawImage(source, 0, 0)
-      if (drawOverlay) {
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-        drawOverlay(ctx, view, (p) => imageToScreen(view, p))
-      }
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [source, imageSize, view, viewport, drawOverlay, version])
+    viewRef.current = view
+    redraw()
+  }, [source, imageSize, view, viewport, drawOverlay, version, split, beforeSource, redraw])
+  useEffect(() => () => cancelAnimationFrame(frame.current), [])
 
   // Pointer gestures.
   const pointers = useRef(new Map<number, Point>())
-  const gesture = useRef<{ start: Point; t: number; moved: boolean; multi: boolean } | null>(null)
+  const gesture = useRef<{ start: Point; t: number; moved: boolean; multi: boolean; tool: boolean; panOnly: boolean } | null>(null)
   const lastTap = useRef<{ t: number; p: Point } | null>(null)
+  const spaceDown = useRef(false)
+
+  useEffect(() => {
+    const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(t.tagName))
+    const down = (e: KeyboardEvent) => { if (e.code === 'Space' && !isTyping(e.target)) { spaceDown.current = true; if (e.target === canvasRef.current || e.target === document.body) e.preventDefault() } }
+    const up = (e: KeyboardEvent) => { if (e.code === 'Space') spaceDown.current = false }
+    const blur = () => { spaceDown.current = false }
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', blur)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', blur)
+    }
+  }, [])
 
   const localPoint = (e: { clientX: number; clientY: number }): Point => {
     const r = canvasRef.current!.getBoundingClientRect()
     return { x: e.clientX - r.left, y: e.clientY - r.top }
   }
+  const info = (e: { pointerType: string; pressure: number }): PointerInfo => ({ pointerType: e.pointerType, pressure: e.pressure, scale: viewRef.current?.scale ?? 1 })
+  const toImage = (p: Point) => (viewRef.current ? screenToImage(viewRef.current, p) : p)
 
   const onPointerDown = (e: React.PointerEvent) => {
-    if (e.button !== 0 && e.pointerType === 'mouse') return
+    const panButton = e.pointerType === 'mouse' && (e.button === 1 || e.button === 2)
+    if (e.pointerType === 'mouse' && e.button !== 0 && !panButton) return
     canvasRef.current?.setPointerCapture(e.pointerId)
     const p = localPoint(e)
     pointers.current.set(e.pointerId, p)
-    if (pointers.current.size === 1) gesture.current = { start: p, t: performance.now(), moved: false, multi: false }
-    else if (gesture.current) gesture.current.multi = true
+    if (pointers.current.size === 1) {
+      const panOnly = panButton || spaceDown.current
+      const tool = !panOnly && !!pointerTool && pointerTool.accepts(e.pointerType)
+      gesture.current = { start: p, t: performance.now(), moved: false, multi: false, tool, panOnly }
+      if (tool) {
+        onHover?.(null, viewRef.current?.scale ?? 1)
+        pointerTool!.down(toImage(p), info(e))
+      }
+    } else if (gesture.current) {
+      // A second finger: this is a pinch, not a stroke.
+      if (gesture.current.tool) {
+        gesture.current.tool = false
+        pointerTool?.cancel()
+      }
+      gesture.current.multi = true
+    }
   }
 
   const onPointerMove = (e: React.PointerEvent) => {
     const prev = pointers.current.get(e.pointerId)
-    if (!prev) return
+    if (!prev) {
+      if (onHover && (e.pointerType === 'mouse' || e.pointerType === 'pen')) onHover(toImage(localPoint(e)), viewRef.current?.scale ?? 1)
+      return
+    }
     const p = localPoint(e)
     const ptrs = pointers.current
+    const g = gesture.current
+    if (ptrs.size === 1 && g?.tool) {
+      if (!g.moved && Math.hypot(p.x - g.start.x, p.y - g.start.y) > TAP_SLOP) g.moved = true
+      // Apple Pencil reports points at 240 Hz; use them all for smooth strokes.
+      const native = e.nativeEvent as PointerEvent
+      const events = typeof native.getCoalescedEvents === 'function' ? native.getCoalescedEvents() : []
+      for (const ce of events.length ? events : [native]) pointerTool?.move(toImage(localPoint(ce)), info(ce))
+      ptrs.set(e.pointerId, p)
+      return
+    }
     if (ptrs.size === 1) {
-      const g = gesture.current
       if (g && !g.moved && Math.hypot(p.x - g.start.x, p.y - g.start.y) > TAP_SLOP) g.moved = true
       if (g?.moved) update((v) => panBy(v, p.x - prev.x, p.y - prev.y))
       ptrs.set(e.pointerId, p)
@@ -175,11 +288,16 @@ export function Viewer({ source, imageSize, onTap, drawOverlay, version, cursor,
     const g = gesture.current
     if (pointers.current.size > 0) return
     gesture.current = null
-    if (!g || g.moved || g.multi || performance.now() - g.t > TAP_MS || e.type === 'pointercancel') return
+    if (g?.tool) {
+      if (e.type === 'pointercancel') pointerTool?.cancel()
+      else pointerTool?.up()
+      return
+    }
+    if (!g || g.moved || g.multi || g.panOnly || performance.now() - g.t > TAP_MS || e.type === 'pointercancel') return
     const p = localPoint(e)
     const v = viewRef.current
     if (onTap) {
-      if (v) onTap(screenToImage(v, p))
+      if (v) onTap(screenToImage(v, p), v.scale)
       return
     }
     const now = performance.now()
@@ -217,6 +335,7 @@ export function Viewer({ source, imageSize, onTap, drawOverlay, version, cursor,
   }, [update])
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return
     const step = 60
     switch (e.key) {
       case '+': case '=': update((v) => zoomAt(v, 1.25, center())); break
@@ -244,6 +363,7 @@ export function Viewer({ source, imageSize, onTap, drawOverlay, version, cursor,
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
+        onPointerLeave={(e) => { if (!pointers.current.has(e.pointerId)) onHover?.(null, viewRef.current?.scale ?? 1) }}
         onKeyDown={onKeyDown}
         onContextMenu={(e) => e.preventDefault()}
       />

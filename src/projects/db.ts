@@ -4,9 +4,10 @@
  * A project is one room; it holds several photos (e.g. one per wall plus a
  * panorama). Later milestones add surfaces, masks and schemes per project.
  */
-import Dexie, { type EntityTable } from 'dexie'
+import Dexie, { type EntityTable, type Table } from 'dexie'
 import type { Gains } from '../color/whiteBalance'
 import type { PhotoKind } from '../photo/sizing'
+import type { Sheen } from '../color/recolor'
 
 export interface Project {
   id: string
@@ -74,12 +75,49 @@ export interface RecentColor {
   usedAt: number
 }
 
+export type SurfaceKind = 'walls' | 'trim' | 'ceiling' | 'door' | 'custom'
+
+/**
+ * Something to paint in a room (Walls, Trim, a custom "Accent wall"...).
+ * Its colour and sheen apply to every photo of the room; the area it covers
+ * is a separate mask per photo (`SurfaceMask`).
+ */
+export interface Surface {
+  id: string
+  projectId: string
+  name: string
+  kind: SurfaceKind
+  /** Behr colour code, or undefined until one is chosen. */
+  colorCode?: string
+  sheen: Sheen
+  hidden: boolean
+  /** Paint order: higher is drawn on top where areas overlap. */
+  order: number
+  createdAt: number
+}
+
+/**
+ * The area a surface covers in one photo, one byte per working-copy pixel,
+ * run-length encoded (see src/mask/rle.ts). Stored as a Uint8Array, never a
+ * Blob, so it can be rewritten safely on Safari.
+ */
+export interface SurfaceMask {
+  photoId: string
+  surfaceId: string
+  width: number
+  height: number
+  rle: Uint8Array
+  updatedAt: number
+}
+
 export class PaintDB extends Dexie {
   projects!: EntityTable<Project, 'id'>
   photos!: EntityTable<Photo, 'id'>
   photoSettings!: EntityTable<PhotoSettings, 'photoId'>
   favorites!: EntityTable<FavoriteColor, 'code'>
   recents!: EntityTable<RecentColor, 'code'>
+  surfaces!: EntityTable<Surface, 'id'>
+  masks!: Table<SurfaceMask, [string, string]>
 
   constructor(name = 'paint-visualizer') {
     super(name)
@@ -102,6 +140,11 @@ export class PaintDB extends Dexie {
     this.version(3).stores({
       favorites: 'code, addedAt',
       recents: 'code, usedAt',
+    })
+    // v4: paint surfaces per room and their masks per photo.
+    this.version(4).stores({
+      surfaces: 'id, projectId',
+      masks: '[photoId+surfaceId], photoId, surfaceId',
     })
   }
 }

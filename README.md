@@ -44,7 +44,10 @@ src/
   projects/   IndexedDB storage via Dexie: rooms (projects) and photos
   photo/      upload, HEIC conversion, EXIF orientation, downscaling
   viewer/     zoom/pan canvas viewer and its transform math
-  color/      color math: sRGB, white balance, Lab/LCh, CIEDE2000, LRV, undertone, eyedropper sampling
+  color/      color math: sRGB, white balance, Lab/LCh, CIEDE2000, LRV, undertone, eyedropper sampling, recoloring
+  mask/       masks: brush, eraser, polygon fill, feathering, compact storage, undo history
+  render/     paints surfaces onto a photo (runs in the image worker)
+  paint/      surfaces panel, tool dock, before/after controls
   catalog/    Behr color list: loading, search, filters, nearest-color matching
   colors/     the color picker panel (browse, match, saved)
   ml/         in-browser models (milestone 4+)
@@ -88,11 +91,45 @@ Tap **Colors** in a room to open the picker:
 Where the color data comes from and how it's checked: [scripts/README.md](scripts/README.md).
 On-screen colors are approximations; always check a real sample in your room's light.
 
+### Painting surfaces
+Tap **Paint** in a room. Every room starts with **Walls, Trim, Ceiling and Doors**; add your own
+(e.g. "Accent wall") at the bottom of the list. A surface's color and sheen apply to every photo of
+the room; the area it covers is marked separately in each photo.
+
+1. Tap a surface, then **Choose color**. While you look at colors, the photo previews them on that
+   surface; tap **Use for Walls** (or whichever surface) to keep one.
+2. Mark where it is with the tools over the photo:
+   - **Brush** and **Eraser**, with a size slider. On iPad, once you use an Apple Pencil, the pencil
+     paints (pressure makes the line thinner) and fingers move and zoom the photo, like drawing apps.
+   - **Shape** for straight edges (trim, door frames): tap the corners, then tap the first corner
+     again or **Finish shape**. **Cut out** removes a shape instead.
+   - **Move** to pan and zoom without painting. Two fingers always pinch and pan.
+   - **Undo / Redo**, and **Show area** to tint the marked area (handy when the new color is close
+     to the old one).
+3. Pick a **sheen** per surface (Flat to High-Gloss). Glossier sheens show slightly stronger highlights.
+4. **Compare** shows a draggable before/after divider; **Hold for before** shows the unpainted photo
+   while you hold it. The eye button hides a surface.
+
+Desktop shortcuts: **B** brush, **E** eraser, **P** shape, **V** move, **[ ]** brush size,
+**⌘Z / ⇧⌘Z** (Ctrl on Windows) undo/redo, **C** compare, hold **\\** for before, hold **Space** and drag
+to pan, **Enter** finishes a shape, **Backspace** removes its last corner, **Esc** cancels it.
+
+How the recoloring works: it keeps the photo's lighting. Each pixel's brightness relative to the
+surface's typical brightness (its shading) is carried over to the new color in linear light, then
+the color (a*, b* in CIELAB) is replaced with the paint's. That's what keeps shadows, highlights and
+texture, and makes painting over a dark wall believable. Highlights roll off instead of clipping, and
+mask edges are softened slightly. Details: `src/color/recolor.ts`.
+
+Masks are stored compactly (run-length encoded, a few KB each) and never as Blobs, so they can be
+saved repeatedly without hitting Safari's IndexedDB Blob bug. The mask and brush code lives in
+`src/mask/` so the clutter-removal step can reuse it. Painting renders on top of a photo's cleaned
+copy when one exists.
+
 ## Roadmap
 
 1. ✅ Scaffold, photo input, viewer, storage, white balance
 2. ✅ Behr catalog and color tools
-3. Manual masks and realistic recoloring
+3. ✅ Manual masks and realistic recoloring
 4. AI selection (SegFormer auto-suggest, SlimSAM tap-to-select)
 5. Clutter removal: tap or brush over clutter and an in-browser inpainting model fills in what's behind it
 6. Harmony suggestions, including a **Surprise me** button that picks a fresh palette that suits the furnishings on every tap

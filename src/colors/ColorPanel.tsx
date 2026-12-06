@@ -25,12 +25,21 @@ interface Props {
   canPick: boolean
   onPick: () => void
   onClose: () => void
+  /** When set, the panel is choosing a paint colour for a surface. */
+  assign?: {
+    surfaceName: string
+    currentCode?: string
+    onAssign: (c: CatalogColor) => void
+    onCancel: () => void
+    /** The colour being looked at, to preview on the photo (null when none). */
+    onPreview: (c: CatalogColor | null) => void
+  }
 }
 
 // Filters survive closing and reopening the panel (and switching photos) for this visit.
 let savedFilters: Filters = DEFAULT_FILTERS
 
-export function ColorPanel({ tab, onTab, matchHex, onMatchHex, picking, canPick, onPick, onClose }: Props) {
+export function ColorPanel({ tab, onTab, matchHex, onMatchHex, picking, canPick, onPick, onClose, assign }: Props) {
   const { catalog, error, retry } = useCatalog()
   const [filters, setFiltersState] = useState<Filters>(savedFilters)
   const setFilters = (f: Filters) => { savedFilters = f; setFiltersState(f) }
@@ -62,10 +71,19 @@ export function ColorPanel({ tab, onTab, matchHex, onMatchHex, picking, canPick,
     return () => window.removeEventListener('keydown', onKey)
   }, [detail, back])
 
+  const onPreview = assign?.onPreview
+  useEffect(() => { onPreview?.(detail) }, [detail, onPreview])
+
   const switchTab = (t: ColorTab) => { setDetail(null); onTab(t) }
 
   return (
-    <aside className="color-panel" aria-label="Behr colors">
+    <aside className="color-panel" aria-label={assign ? `Choose a color for ${assign.surfaceName}` : 'Behr colors'}>
+      {assign && (
+        <div className="assign-bar" role="status">
+          <span>Choose a color for <strong>{assign.surfaceName}</strong></span>
+          <button type="button" className="link-btn" onClick={assign.onCancel}>Cancel</button>
+        </div>
+      )}
       <div className="panel-head">
         <div className="tabs" role="tablist" aria-label="Color tools">
           {([['browse', 'Browse'], ['match', 'Match'], ['saved', 'Saved']] as const).map(([id, label]) => (
@@ -75,7 +93,7 @@ export function ColorPanel({ tab, onTab, matchHex, onMatchHex, picking, canPick,
             </button>
           ))}
         </div>
-        <button type="button" className="icon-btn" aria-label="Close colors" onClick={onClose}><IconClose /></button>
+        {!assign && <button type="button" className="icon-btn" aria-label="Close colors" onClick={onClose}><IconClose /></button>}
       </div>
 
       <div className="panel-body" id="color-panel-body" role="tabpanel" aria-labelledby={`tab-${tab}`} ref={scroller}>
@@ -95,6 +113,11 @@ export function ColorPanel({ tab, onTab, matchHex, onMatchHex, picking, canPick,
             onSelect={open}
             onFindSimilar={() => { onMatchHex(detail.hex); switchTab('match') }}
             onBack={back}
+            use={assign ? {
+              label: assign.currentCode === detail.code ? `${assign.surfaceName} uses this color` : `Use for ${assign.surfaceName}`,
+              current: assign.currentCode === detail.code,
+              onUse: () => assign.onAssign(detail),
+            } : undefined}
           />
         )}
         {catalog && !detail && tab === 'browse' && (
