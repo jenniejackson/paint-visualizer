@@ -984,6 +984,7 @@ function PhotoWorkspace({ photo, onDeleted, railOpen, onRail, panelFolded, onPan
             if (id && paint && !paint.hasArea(id) && tool === 'move') setTool('brush')
           }}
           onChooseColor={(s) => { setAssigning(s); setPicking(false); setPanel('colors') }}
+          onSetColor={(s, c) => { void repo.updateSurface(s.id, { colorCode: c.code }); void repo.addRecent(c.code) }}
           onUpdate={(id, patch) => void repo.updateSurface(id, patch)}
           onClearArea={(id) => paint?.clearArea(id)}
           onDelete={(id) => { if (id === activeId) setActiveId(null); void repo.deleteSurface(id) }}
