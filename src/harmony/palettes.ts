@@ -14,6 +14,7 @@
  */
 import type { Catalog, CatalogColor } from '../catalog/catalog'
 import { describeColor } from '../color/extract'
+import { deltaE2000 } from '../color/deltaE'
 import { hexToLab, labToLch, type Lab, type LCh } from '../color/lab'
 import { classifyUndertone, hueDiff, meanHue, type Temperature } from '../color/undertone'
 
@@ -184,13 +185,13 @@ export function ceilingFor(catalog: Catalog, walls: CatalogColor, trim: CatalogC
 }
 
 /** Door/Accent: deep, with strong contrast; the trim white when the walls are already dark. */
-function doorFor(catalog: Catalog, walls: CatalogColor, trim: CatalogColor, hue: number | null, chroma: number, rand: Rand | null): CatalogColor {
+function doorFor(catalog: Catalog, walls: CatalogColor, trim: CatalogColor, hue: number | null, chroma: number, rand: Rand | null, avoid: Set<string> = new Set()): CatalogColor {
   if (walls.lrv < 35) return trim
   const lrvMax = Math.min(30, walls.lrv - 25)
   return pick(catalog, {
     hue, hueTol: hue === null ? 360 : 25, cMin: hue === null ? 0 : Math.min(4, chroma), cMax: hue === null ? 8 : 60, cIdeal: chroma,
     lrvMin: 4, lrvMax, lrvIdeal: rand ? 8 + rand() * 14 : 13,
-  }, rand, new Set([walls.code])) ?? trim
+  }, rand, new Set([walls.code, ...avoid])) ?? trim
 }
 
 function finish(catalog: Catalog, scheme: Scheme, walls: CatalogColor, doorHue: number | null, doorChroma: number, why: string, rand: Rand | null): Palette {
@@ -511,4 +512,222 @@ function moodWhy(mood: Mood, walls: CatalogColor, room: RoomProfile): string {
   const main = mainSource(room, walls.undertone.temperature)
   if (main && walls.undertone.temperature !== 'neutral') return `${mood.label}: a ${name} with the same ${walls.undertone.temperature} undertone as ${sourceOf(main)}.`
   return room.swatches.length ? `${mood.label}: a ${name} that sits easily with what's in your room.` : `${mood.label}: a ${name}. Add your floor or furniture and the ideas will suit them.`
+}
+
+// ---------------------------------------------------------------- locked colours
+
+export type PaletteRole = 'walls' | 'trim' | 'ceiling' | 'door'
+export const PALETTE_ROLES: PaletteRole[] = ['walls', 'trim', 'ceiling', 'door']
+/** Colours the person locked: Surprise me and the suggestions keep these and change the rest. */
+export type Locks = Partial<Record<PaletteRole, CatalogColor>>
+
+export const hasLocks = (locks: Locks) => PALETTE_ROLES.some((r) => locks[r])
+
+type Pairing = 'mono' | 'analog' | 'comp' | 'room' | 'neutral'
+const PAIRINGS: Pairing[] = ['room', 'mono', 'analog', 'comp', 'neutral']
+const PAIRING_SCHEME: Record<Pairing, Scheme> = { mono: 'monochromatic', analog: 'analogous', comp: 'complementary', room: 'analogous', neutral: 'neutral' }
+
+/** Trim, ceiling and a door to go with walls the person locked, paired one of several ways. */
+function pairWithWalls(catalog: Catalog, room: RoomProfile, walls: CatalogColor, how: Pairing, rand: Rand | null, avoid: Set<string>): Palette | null {
+  const accent = room.accent
+  if (how === 'room' && !accent) return null
+  const colourful = walls.chroma >= 4
+  if ((how === 'mono' || how === 'analog' || how === 'comp') && !colourful) {
+    // A neutral wall has no hue to work from: echo the room instead, or ground it.
+    if (how !== 'mono') return null
+  }
+  const trim = trimFor(catalog, walls, rand)
+  const ceiling = ceilingFor(catalog, walls, trim)
+  const side = rand && rand() < 0.5 ? -1 : 1
+  const hue = how === 'room' ? accent!.lch.h
+    : how === 'mono' ? (colourful ? walls.hue : null)
+    : how === 'analog' ? wrap(walls.hue + side * 32)
+    : how === 'comp' ? wrap(walls.hue + 180)
+    : null
+  const chroma = how === 'room' ? Math.min(accent!.lch.C, 24) : how === 'mono' ? Math.max(10, walls.chroma * 1.2) : how === 'neutral' ? 3 : 14
+  let door: CatalogColor
+  if (walls.lrv < 35) {
+    // Dark walls: a light door, softly tinted, for contrast.
+    door = pick(catalog, {
+      hue, hueTol: hue === null ? 360 : 25, cMin: 0, cMax: hue === null ? 6 : 16, cIdeal: hue === null ? 2 : 8,
+      lrvMin: Math.max(55, walls.lrv + 30), lrvMax: 90, lrvIdeal: rand ? 62 + rand() * 22 : 75,
+    }, rand, new Set([walls.code, ...avoid])) ?? trim
+  } else {
+    door = doorFor(catalog, walls, trim, hue, chroma, rand, avoid)
+  }
+  const doorName = describeColor(door.lab).name
+  const why = door === trim ? `Keeps ${walls.name} on the walls, with crisp ${trim.name} trim and door.`
+    : how === 'room' ? `Keeps ${walls.name} on the walls, with a ${doorName} door that picks up the ${accent!.name} of ${sourceOf(accent!)}.`
+    : how === 'mono' ? (colourful ? `Keeps ${walls.name} on the walls, with a deeper shade of it on the door.` : `Keeps ${walls.name} on the walls, with a ${doorName} door in the same undertone.`)
+    : how === 'analog' ? `Keeps ${walls.name} on the walls, with a ${doorName} door from next door on the color wheel.`
+    : how === 'comp' ? `Keeps ${walls.name} on the walls, with an opposite ${doorName} door for contrast.`
+    : `Keeps ${walls.name} on the walls, with a deep ${doorName} door that grounds the room.`
+  return { id: `lock:${how}:${walls.code}:${trim.code}:${door.code}`, scheme: PAIRING_SCHEME[how], walls, trim, ceiling, door, why }
+}
+
+/** Put the locked colours into a palette. */
+function withLocks(p: Palette, locks: Locks): Palette {
+  const out = { ...p }
+  for (const r of PALETTE_ROLES) if (locks[r]) out[r] = locks[r]!
+  out.id = PALETTE_ROLES.map((r) => out[r].code).join(':') + `:${p.scheme}:${p.mood ?? ''}`
+  return out
+}
+
+/** Locked colours still need sensible partners: a ceiling at least as light as the walls, a door that stands out. */
+function suitsLocks(p: Palette, locks: Locks): boolean {
+  if (locks.ceiling && !locks.walls && p.walls.lrv > p.ceiling.lrv) return false
+  if (locks.door && !locks.walls && p.door !== p.trim && Math.abs(p.walls.lrv - p.door.lrv) < 20) return false
+  if (locks.trim && !locks.walls && Math.abs(p.walls.lrv - p.trim.lrv) < 6) return false
+  return true
+}
+
+/**
+ * Surprise me with locked colours: with the walls locked, a new trim, ceiling
+ * and door to pair with them each tap; otherwise new walls (in the mood, if
+ * one is chosen) that suit the locked colours.
+ */
+export function lockedSurprise(catalog: Catalog, room: RoomProfile, locks: Locks, rand: Rand, avoid: Set<string>, mood: MoodId | null, last?: Scheme): Palette | null {
+  if (locks.walls) {
+    for (let i = 0; i < 12; i++) {
+      const how = PAIRINGS[Math.floor(rand() * PAIRINGS.length)]
+      const p = pairWithWalls(catalog, room, locks.walls, how, rand, avoid)
+      if (!p) continue
+      const q = withLocks(p, locks)
+      if (!avoid.has(q.door.code) || i > 8) return q
+    }
+    return null
+  }
+  let fallback: Palette | null = null
+  for (let i = 0; i < 20; i++) {
+    const p = (mood && moodPalette(catalog, room, mood, rand, avoid)) || surprisePalette(catalog, room, rand, avoid, last)
+    if (!p) continue
+    const q = withLocks(p, locks)
+    if (suitsLocks(q, locks)) return q
+    fallback ??= q
+    avoid = new Set([...avoid, p.walls.code])
+  }
+  return fallback
+}
+
+/** The suggestions list with locked colours kept. */
+export function lockedSuggestions(catalog: Catalog, room: RoomProfile, locks: Locks, base: Palette[]): Palette[] {
+  if (!hasLocks(locks)) return base
+  if (locks.walls) {
+    const out: Palette[] = []
+    for (const how of PAIRINGS) {
+      const p = pairWithWalls(catalog, room, locks.walls, how, null, new Set(out.map((x) => x.door.code)))
+      if (p && !out.some((x) => x.door.code === p.door.code)) out.push(withLocks(p, locks))
+    }
+    return out
+  }
+  const all = base.map((p) => withLocks(p, locks))
+  const good = all.filter((p) => suitsLocks(p, locks))
+  return good.length ? good : all
+}
+
+// ---------------------------------------------------------------- palette check
+
+export type IssueKind = 'dark' | 'vivid' | 'clash'
+export interface PaletteIssue {
+  role: PaletteRole
+  kind: IssueKind
+  text: string
+  /** The closest Behr colour without the problem, if there is one. */
+  swap: CatalogColor | null
+}
+export type RoleColors = Partial<Record<PaletteRole, CatalogColor>>
+
+const ROLE_WORD: Record<PaletteRole, string> = { walls: 'walls', trim: 'trim', ceiling: 'ceiling', door: 'door' }
+
+/** The Behr colour closest to `c` (ΔE00) among those that pass `ok`. */
+function closestWhere(catalog: Catalog, c: CatalogColor, ok: (x: CatalogColor) => boolean): CatalogColor | null {
+  let best: CatalogColor | null = null, bd = Infinity
+  for (const x of current(catalog)) {
+    if (x.code === c.code || !ok(x)) continue
+    const d = deltaE2000(c.lab, x.lab)
+    if (d < bd) { bd = d; best = x }
+  }
+  return best
+}
+
+const opposite = (a: Temperature, b: Temperature) => (a === 'warm' && b === 'cool') || (a === 'cool' && b === 'warm')
+const tinted = (c: CatalogColor) => c.chroma >= 2.5 && c.chroma < 15
+
+/**
+ * Checks a set of colours (the room's current scheme or a palette): walls too
+ * dark to live with, colours too vivid for their surface, and undertones that
+ * clash with each other or with the room's fixed elements. Each problem comes
+ * with the closest Behr colour that doesn't have it.
+ */
+export function checkPalette(catalog: Catalog, room: RoomProfile, colors: RoleColors): PaletteIssue[] {
+  const out: PaletteIssue[] = []
+  const walls = colors.walls
+  if (walls) {
+    if (walls.lrv < 8) out.push({
+      role: 'walls', kind: 'dark', text: `${walls.name} is very dark for walls (LRV ${walls.lrv}), so the room may feel closed in.`,
+      swap: closestWhere(catalog, walls, (x) => x.lrv >= 12 && x.lrv <= 30),
+    })
+    if (walls.chroma > 40) out.push({
+      role: 'walls', kind: 'vivid', text: `${walls.name} is very bright for a whole room and can tire the eye.`,
+      swap: closestWhere(catalog, walls, (x) => x.chroma <= 28 && Math.abs(x.lrv - walls.lrv) <= 12),
+    })
+    const fit = checkFit(walls.lab, room)
+    if (fit?.level === 'clash') out.push({
+      role: 'walls', kind: 'clash', text: fit.text.replace(/^Its/, `${walls.name}'s`),
+      swap: closestWhere(catalog, walls, (x) => Math.abs(x.lrv - walls.lrv) <= 8 && checkFit(x.lab, room)?.level === 'good'),
+    })
+  }
+  for (const role of ['trim', 'ceiling'] as const) {
+    const c = colors[role]
+    if (!c) continue
+    if (c.chroma > 15 && c.lrv > 50) out.push({
+      role, kind: 'vivid', text: `${c.name} is quite colorful for the ${ROLE_WORD[role]}, which usually reads best as a soft white.`,
+      swap: closestWhere(catalog, c, (x) => x.chroma <= 6 && x.lrv >= 75),
+    })
+    // A white whose undertone fights the walls'.
+    if (walls && tinted(c) && tinted(walls) && opposite(c.undertone.temperature, walls.undertone.temperature)) out.push({
+      role, kind: 'clash',
+      text: `The ${c.undertone.temperature} ${c.undertone.hue} undertone of ${c.name} clashes with the ${walls.undertone.temperature} ${walls.undertone.hue} undertone of the walls.`,
+      swap: closestWhere(catalog, c, (x) => Math.abs(x.lrv - c.lrv) <= 6 && x.chroma < 8 && (x.chroma < 1.5 || x.undertone.temperature === walls.undertone.temperature)),
+    })
+  }
+  const door = colors.door
+  if (door && door.chroma > 55) out.push({
+    role: 'door', kind: 'vivid', text: `${door.name} is very bright, even for an accent.`,
+    swap: closestWhere(catalog, door, (x) => x.chroma <= 40 && Math.abs(x.lrv - door.lrv) <= 10),
+  })
+  return out
+}
+
+// ---------------------------------------------------------------- neutral helper
+
+/**
+ * Behr whites and light neutrals, and darks, that go with the walls (or the
+ * room when there are no walls yet): the same undertone, a similar hue, and a
+ * spread of lightness so there's a choice.
+ */
+export function neutralsFor(catalog: Catalog, room: RoomProfile, walls?: CatalogColor): { lights: CatalogColor[]; darks: CatalogColor[]; why: string } {
+  const temp: Temperature = walls ? walls.undertone.temperature : room.temperature
+  const ref = walls && walls.chroma >= 1.5 ? walls.hue : room.undertoneHue ?? (temp === 'warm' ? 80 : temp === 'cool' ? 230 : null)
+  const ok = (c: CatalogColor) => c.chroma < 1.5 || temp === 'neutral' || !opposite(c.undertone.temperature, temp)
+  const score = (c: CatalogColor, idealC: number) => (ref !== null && c.chroma >= 1.5 ? gap(c.hue, ref) / 25 : 0) + Math.abs(c.chroma - idealC) / 2
+  const best = (bands: [number, number][], maxC: number, idealC: number) => {
+    const out: CatalogColor[] = []
+    for (const [lo, hi] of bands) {
+      let b: CatalogColor | null = null
+      for (const c of current(catalog)) {
+        if (c.lrv < lo || c.lrv >= hi || c.chroma >= maxC || !ok(c) || c.code === walls?.code || out.includes(c)) continue
+        if (!b || score(c, idealC) < score(b, idealC)) b = c
+      }
+      if (b) out.push(b)
+    }
+    return out
+  }
+  const idealC = temp === 'warm' ? 3.5 : temp === 'cool' ? 2 : 1
+  const lights = best([[88, 101], [82, 88], [76, 82], [70, 76]], 7, idealC)
+  const darks = best([[3, 7], [7, 10], [10, 13], [13, 17]], 10, idealC + 1)
+  const why = walls
+    ? (temp === 'neutral' ? `True neutrals to go with ${walls.name}.` : `With the same ${temp} undertone as ${walls.name}.`)
+    : temp === 'neutral' ? 'True neutrals that suit your room.' : `With the ${temp} undertone of your room.`
+  return { lights, darks, why }
 }

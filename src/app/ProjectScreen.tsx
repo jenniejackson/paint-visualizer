@@ -1001,6 +1001,16 @@ function PhotoWorkspace({ photo, onDeleted, railOpen, onRail, panelFolded, onPan
           canUndo={harmony.canUndo}
           onUndo={harmony.undo}
           onApply={harmony.apply}
+          locks={harmony.locks}
+          onToggleLock={harmony.toggleLock}
+          onUnlockAll={harmony.unlockAll}
+          current={harmony.current}
+          issues={harmony.issues}
+          neutrals={harmony.neutrals}
+          hasRole={harmony.hasRole}
+          onSwap={harmony.swapRole}
+          canUndoSwap={harmony.canUndoSwap}
+          onUndoSwap={harmony.undoSwap}
           save={{ saved: roomSaved, onSave: savePalette }}
           onSurprise={surpriseMe}
           surpriseStep={harmony.surpriseStep}

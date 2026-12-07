@@ -51,3 +51,7 @@ export const IconKeyboard = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><r
 export const IconShare = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M12 14V3.5M8 7.5l4-4 4 4M7 11H5.5v9.5h13V11H17" /></svg>
 export const IconChevronDown = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M6 9l6 6 6-6" /></svg>
 export const IconCheck = (p: SVGProps<SVGSVGElement>) => <svg {...base(p)}><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+export const IconLock = (p: SVGProps<SVGSVGElement> & { open?: boolean }) => {
+  const { open, ...rest } = p
+  return <svg {...base(rest)}><rect x="5" y="10.5" width="14" height="9.5" rx="2" fill={open ? 'none' : 'currentColor'} fillOpacity={open ? 0 : 0.2} /><path d={open ? 'M8.5 10.5V7.5a3.5 3.5 0 0 1 6.8-1.2' : 'M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3'} /></svg>
+}

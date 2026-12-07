@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { buildCatalog, codeKey, type CatalogFile } from '../src/catalog/catalog'
 import { describeColor, dominantColors, samplePixels, seededRandom } from '../src/color/extract'
 import { hexToLab, parseHex } from '../src/color/lab'
-import { MOODS, buildProfile, checkFit, moodPalette, schemePalette, suggestPalettes, surprisePalette, type FixedInput, type Palette } from '../src/harmony/palettes'
+import { MOODS, buildProfile, checkPalette, neutralsFor, lockedSuggestions, lockedSurprise, checkFit, moodPalette, schemePalette, suggestPalettes, surprisePalette, type FixedInput, type Palette } from '../src/harmony/palettes'
 import { imageFromHtml } from '../src/harmony/fromLink'
 import { boundsOf, pointInPolygon } from '../src/harmony/geometry'
 
@@ -214,5 +214,127 @@ describe('pictures from links', () => {
     expect(imageFromHtml(html, 'https://shop.example/rugs/1')).toBe('https://shop.example/img/rug.jpg?w=800&h=600')
     expect(imageFromHtml('<meta content="https://cdn.example/a.png" name="twitter:image">', 'https://x.example')).toBe('https://cdn.example/a.png')
     expect(imageFromHtml('<p>nothing</p>', 'https://x.example')).toBeNull()
+  })
+})
+
+describe('locked colours', () => {
+  const room = buildProfile(ROOMS.oak)
+  const walls = catalog.byCode.get(codeKey('PPU18-10'))! // Natural Gray
+  const door = catalog.byCode.get(codeKey('S540-6'))!
+
+  it('keeps locked walls and finds a new door to pair with them each tap', () => {
+    const rand = seededRandom(9)
+    const avoid = new Set<string>()
+    const doors = new Set<string>()
+    for (let i = 0; i < 8; i++) {
+      const p = lockedSurprise(catalog, room, { walls }, rand, avoid, null)!
+      expect(p.walls).toBe(walls)
+      checkRoles(p)
+      doors.add(p.door.code)
+      avoid.add(p.door.code)
+    }
+    expect(doors.size).toBeGreaterThanOrEqual(6)
+  })
+
+  it('keeps a locked door and changes the walls, with enough contrast', () => {
+    const rand = seededRandom(4)
+    const walls = new Set<string>()
+    const avoid = new Set<string>()
+    for (let i = 0; i < 6; i++) {
+      const p = lockedSurprise(catalog, room, { door }, rand, avoid, 'coastal')!
+      expect(p.door).toBe(door)
+      expect(Math.abs(p.walls.lrv - p.door.lrv)).toBeGreaterThanOrEqual(20)
+      walls.add(p.walls.code)
+      avoid.add(p.walls.code)
+    }
+    expect(walls.size).toBe(6)
+  })
+
+  it('keeps locks in the suggestions list', () => {
+    const base = suggestPalettes(catalog, room)
+    const withWalls = lockedSuggestions(catalog, room, { walls }, base)
+    expect(withWalls.length).toBeGreaterThanOrEqual(3)
+    for (const p of withWalls) expect(p.walls).toBe(walls)
+    expect(new Set(withWalls.map((p) => p.door.code)).size).toBe(withWalls.length)
+    for (const p of lockedSuggestions(catalog, room, { door }, base)) expect(p.door).toBe(door)
+    expect(lockedSuggestions(catalog, room, {}, base)).toBe(base)
+  })
+
+  it('pairs a light door with locked dark walls', () => {
+    const dark = catalog.colors.find((c) => !c.retired && c.lrv < 12 && c.chroma > 10)!
+    const p = lockedSurprise(catalog, room, { walls: dark }, seededRandom(2), new Set(), 'moody')!
+    expect(p.door.lrv - dark.lrv).toBeGreaterThanOrEqual(25)
+  })
+})
+
+describe('palette check', () => {
+  const room = buildProfile(ROOMS.oak)
+  const live = catalog.colors.filter((c) => !c.retired)
+  const by = (code: string) => catalog.byCode.get(codeKey(code))!
+
+  it('passes the palettes it suggests', () => {
+    for (const r of Object.values(ROOMS)) {
+      const profile = buildProfile(r)
+      for (const p of suggestPalettes(catalog, profile)) {
+        expect(checkPalette(catalog, profile, p), `${p.id}`).toEqual([])
+      }
+    }
+  })
+
+  it('flags very dark walls and offers a lighter Behr colour close to it', () => {
+    const dark = live.find((c) => c.lrv < 6 && c.chroma > 3)!
+    const issues = checkPalette(catalog, room, { walls: dark })
+    const i = issues.find((x) => x.kind === 'dark')!
+    expect(i.role).toBe('walls')
+    expect(i.swap!.lrv).toBeGreaterThanOrEqual(12)
+    expect(i.swap!.lrv).toBeLessThanOrEqual(30)
+  })
+
+  it('flags very bright walls and a colourful trim', () => {
+    const vivid = live.find((c) => c.chroma > 50 && c.lrv > 30)!
+    const pastel = live.find((c) => c.chroma > 20 && c.lrv > 60)!
+    const issues = checkPalette(catalog, room, { walls: vivid, trim: pastel })
+    const w = issues.find((x) => x.role === 'walls' && x.kind === 'vivid')!
+    expect(w.swap!.chroma).toBeLessThanOrEqual(28)
+    const t = issues.find((x) => x.role === 'trim' && x.kind === 'vivid')!
+    expect(t.swap!.chroma).toBeLessThanOrEqual(6)
+    expect(t.swap!.lrv).toBeGreaterThanOrEqual(75)
+  })
+
+  it('flags a white whose undertone fights the walls', () => {
+    const warmWalls = live.find((c) => c.undertone.temperature === 'warm' && c.chroma > 4 && c.chroma < 12 && c.lrv > 50 && c.lrv < 70)!
+    const coolWhite = live.find((c) => c.undertone.temperature === 'cool' && c.chroma > 3 && c.chroma < 10 && c.lrv > 80)!
+    const issues = checkPalette(catalog, buildProfile([]), { walls: warmWalls, trim: coolWhite })
+    const i = issues.find((x) => x.role === 'trim' && x.kind === 'clash')!
+    expect(i.swap!.undertone.temperature).not.toBe('cool')
+  })
+
+  it('is quiet for a calm scheme', () => {
+    expect(checkPalette(catalog, room, { walls: by('PPU18-10'), trim: by('PPU18-06'), ceiling: by('PPU18-06') })).toEqual([])
+  })
+})
+
+describe('neutral helper', () => {
+  it('finds whites and darks with the walls\' undertone, light to dark', () => {
+    const walls = catalog.byCode.get(codeKey('PPU18-10'))!
+    const n = neutralsFor(catalog, buildProfile(ROOMS.oak), walls)
+    expect(n.lights.length).toBeGreaterThanOrEqual(3)
+    expect(n.darks.length).toBeGreaterThanOrEqual(3)
+    for (const c of n.lights) expect(c.lrv).toBeGreaterThanOrEqual(70)
+    for (const c of n.darks) expect(c.lrv).toBeLessThan(17)
+    for (const c of [...n.lights, ...n.darks]) {
+      expect(c.chroma).toBeLessThan(10)
+      if (walls.undertone.temperature !== 'neutral' && c.chroma >= 1.5) {
+        expect(c.undertone.temperature === 'warm' && walls.undertone.temperature === 'cool').toBe(false)
+        expect(c.undertone.temperature === 'cool' && walls.undertone.temperature === 'warm').toBe(false)
+      }
+    }
+    expect(n.lights.map((c) => c.lrv)).toEqual([...n.lights.map((c) => c.lrv)].sort((a, b) => b - a))
+  })
+
+  it('works with no walls painted yet', () => {
+    const n = neutralsFor(catalog, buildProfile(ROOMS.grayTile))
+    expect(n.lights.length).toBeGreaterThan(0)
+    expect(n.why).toMatch(/room/)
   })
 })

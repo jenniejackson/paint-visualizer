@@ -3,14 +3,16 @@
  * their colours, palettes of Behr colours that suit them, and Surprise me.
  */
 import { useMemo, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { repo } from '../projects/repo'
 import type { CatalogColor } from '../catalog/catalog'
 import type { FixedElement } from '../projects/db'
 import { describeColor } from '../color/extract'
 import { hexToLab } from '../color/lab'
-import { IconBack, IconCheck, IconClose, IconDice, IconForward, IconPhoto, IconPlus } from '../ui/icons'
+import { IconBack, IconCheck, IconClose, IconDice, IconForward, IconLock, IconPhoto, IconPlus, IconStar } from '../ui/icons'
 import { useObjectUrl } from '../ui/useObjectUrl'
 import { RoomSketch } from './RoomSketch'
-import { MOODS, MOOD_GROUPS, SCHEME_TITLES, moodById, type MoodId, type Palette } from './palettes'
+import { MOODS, MOOD_GROUPS, PALETTE_ROLES, SCHEME_TITLES, moodById, type Locks, type MoodId, type Palette, type PaletteIssue, type PaletteRole, type RoleColors } from './palettes'
 import { CloseUpDialog, type CloseUpResult } from './CloseUpDialog'
 import { LabelPicker } from './LabelPicker'
 import { TAP } from '../ui/pointer'
@@ -57,13 +59,49 @@ interface Props {
   onCancelRepick: () => void
   /** Open the closest Behr paints for a furnishing colour. */
   onFindPaint: (hex: string, label: string, fromPhoto: boolean) => void
+  /** Locked colours: Surprise me and the suggestions keep them. */
+  locks: Locks
+  onToggleLock: (role: PaletteRole, color: CatalogColor) => void
+  onUnlockAll: () => void
+  /** The colours on the photo now, by role, and what the palette check found. */
+  current: RoleColors
+  issues: PaletteIssue[]
+  neutrals: { lights: CatalogColor[]; darks: CatalogColor[]; why: string } | null
+  /** Roles that have a surface in this room. */
+  hasRole: Set<PaletteRole>
+  onSwap: (role: PaletteRole, c: CatalogColor) => void
+  canUndoSwap: boolean
+  onUndoSwap: () => void
   onClose: () => void
+}
+
+/** Favouriting and locking a palette's colours. */
+interface ColorActions {
+  favorites: Set<string>
+  onFavorite: (c: CatalogColor) => void
+  locks: Locks
+  onLock: (role: PaletteRole, c: CatalogColor) => void
 }
 
 const ROLES = [['walls', 'Walls'], ['trim', 'Trim'], ['ceiling', 'Ceiling'], ['door', 'Door, accent']] as const
 
 export function HarmonyPanel(p: Props) {
   const [closeUp, setCloseUp] = useState(false)
+  const favoriteCodes = useLiveQuery(() => repo.listFavorites(), [], [] as string[])
+  const actions: ColorActions = useMemo(() => ({
+    favorites: new Set(favoriteCodes),
+    onFavorite: (c) => void repo.toggleFavorite(c.code),
+    locks: p.locks,
+    onLock: p.onToggleLock,
+  }), [favoriteCodes, p.locks, p.onToggleLock])
+  const locked = PALETTE_ROLES.filter((r) => p.locks[r])
+  /** Which section the last swap came from, so its Undo shows there. */
+  const [swapFrom, setSwapFrom] = useState<'check' | 'neutrals' | null>(null)
+  const swap = (from: 'check' | 'neutrals', role: PaletteRole, c: CatalogColor) => { setSwapFrom(from); p.onSwap(role, c) }
+  const undoLink = (from: 'check' | 'neutrals') => p.canUndoSwap && swapFrom === from && (
+    <p className="swap-undo" role="status">Changed on your photo. <button type="button" className="link-btn" onClick={p.onUndoSwap}>Undo</button></p>
+  )
+  const currentRoles = PALETTE_ROLES.filter((r) => p.current[r])
   return (
     <aside className="color-panel paint-panel ideas-panel" aria-label="Color ideas for this room">
       <div className="panel-head">
@@ -90,6 +128,28 @@ export function HarmonyPanel(p: Props) {
               ))}
             </div>
           </details>
+          {locked.length > 0 && (
+            <div className="locked-box" role="group" aria-label="Locked colors">
+              <div className="locked-head">
+                <span><IconLock width={16} height={16} /> Keeping these. Surprise me changes the rest.</span>
+                <button type="button" className="link-btn" onClick={p.onUnlockAll}>Unlock all</button>
+              </div>
+              <ul className="locked-list">
+                {locked.map((r) => {
+                  const c = p.locks[r]!
+                  return (
+                    <li key={r}>
+                      <span className="role-chip" style={{ background: c.hex }} aria-hidden="true" />
+                      <span className="locked-text"><span className="locked-role">{ROLE_NAMES[r]}</span> {c.name} <span className="role-code">{c.code}</span></span>
+                      <button type="button" className="icon-btn" aria-label={`Unlock ${ROLE_NAMES[r].toLowerCase()} (${c.name})`} onClick={() => p.onToggleLock(r, c)}>
+                        <IconClose width={18} height={18} />
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          )}
           <div className="surprise-row">
             {p.surpriseStep.count > 1 && (
               <button type="button" className="btn surprise-step" aria-label="Back to the previous surprise" title="Previous surprise"
@@ -114,9 +174,55 @@ export function HarmonyPanel(p: Props) {
           </p>
           {p.surprise && (
             <PaletteCard palette={p.surprise} floorHex={p.floorHex} applied={p.appliedId === p.surprise.id} onApply={p.onApply}
-              canUndo={p.canUndo && p.appliedId === p.surprise.id} onUndo={p.onUndo} save={p.save} label={p.surpriseStep.count > 1 ? `Surprise ${p.surpriseStep.index + 1} of ${p.surpriseStep.count}` : 'Your surprise'} />
+              canUndo={p.canUndo && p.appliedId === p.surprise.id} onUndo={p.onUndo} save={p.save} actions={actions} label={p.surpriseStep.count > 1 ? `Surprise ${p.surpriseStep.index + 1} of ${p.surpriseStep.count}` : 'Your surprise'} />
           )}
         </div>
+
+        <section className="ideas-section" aria-labelledby="check-title">
+          <h3 id="check-title" className="ideas-heading">Check my colors</h3>
+          {currentRoles.length === 0 ? (
+            <p className="paint-intro">Put colors on the walls, trim, ceiling or door, or try a palette, and they'll be checked here.</p>
+          ) : (
+            <>
+              <ul className="current-colors" aria-label="Colors on your photo">
+                {currentRoles.map((r) => {
+                  const c = p.current[r]!
+                  const flagged = p.issues.some((i) => i.role === r)
+                  return (
+                    <li key={r} className={flagged ? 'flagged' : undefined}>
+                      <span className="role-chip" style={{ background: c.hex }} aria-hidden="true" />
+                      <span className="current-text"><span className="locked-role">{ROLE_NAMES[r]}</span> {c.name}{flagged && <span className="visually-hidden"> (see note below)</span>}</span>
+                    </li>
+                  )
+                })}
+              </ul>
+              {p.issues.length === 0 ? (
+                <p className="check-ok"><IconCheck width={16} height={16} /> These colors work well together and with your room.</p>
+              ) : (
+                <ul className="issues">
+                  {p.issues.map((i, n) => (
+                    <li key={`${i.role}${i.kind}${n}`} className="issue">
+                      <p className="issue-text"><strong>{ISSUE_TITLES[i.kind]} {ROLE_NAMES[i.role].toLowerCase()}.</strong> {i.text}</p>
+                      {i.swap && (
+                        <div className="issue-swap">
+                          <span className="swap-pair" aria-hidden="true">
+                            <span className="role-chip" style={{ background: p.current[i.role]?.hex }} />
+                            <IconForward width={16} height={16} />
+                            <span className="role-chip" style={{ background: i.swap.hex }} />
+                          </span>
+                          <span className="role-text">Try <span className="role-name">{i.swap.name}</span> <span className="role-code">{i.swap.code}</span></span>
+                          <FavButton color={i.swap} actions={actions} />
+                          <button type="button" className="btn" onClick={() => swap('check', i.role, i.swap!)}>Use it</button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {undoLink('check')}
+            </>
+          )}
+        </section>
 
         <section className="ideas-section" aria-labelledby="room-colors-title">
           <h3 id="room-colors-title" className="ideas-heading">What's in your room</h3>
@@ -162,11 +268,33 @@ export function HarmonyPanel(p: Props) {
             {p.palettes.map((pal) => (
               <li key={pal.id}>
                 <PaletteCard palette={pal} floorHex={p.floorHex} applied={p.appliedId === pal.id} onApply={p.onApply}
-                  canUndo={p.canUndo && p.appliedId === pal.id} onUndo={p.onUndo} save={p.save} />
+                  canUndo={p.canUndo && p.appliedId === pal.id} onUndo={p.onUndo} save={p.save} actions={actions} />
               </li>
             ))}
           </ul>
         </section>
+
+        {p.neutrals && (p.neutrals.lights.length > 0 || p.neutrals.darks.length > 0) && (
+          <section className="ideas-section" aria-labelledby="neutrals-title">
+            <h3 id="neutrals-title" className="ideas-heading">Whites and darks that go with it</h3>
+            <p className="paint-intro">{p.neutrals.why}</p>
+            <h4 className="neutral-heading">Whites and light neutrals, for trim and ceilings</h4>
+            <ul className="neutrals">
+              {p.neutrals.lights.map((c) => (
+                <NeutralRow key={c.code} color={c} actions={actions} uses={(['trim', 'ceiling'] as const).filter((r) => p.hasRole.has(r))}
+                  current={p.current} onUse={(r) => swap('neutrals', r, c)} />
+              ))}
+            </ul>
+            <h4 className="neutral-heading">Darks, for a door, railings or frames</h4>
+            <ul className="neutrals">
+              {p.neutrals.darks.map((c) => (
+                <NeutralRow key={c.code} color={c} actions={actions} uses={(['door'] as const).filter((r) => p.hasRole.has(r))}
+                  current={p.current} onUse={(r) => swap('neutrals', r, c)} />
+              ))}
+            </ul>
+            {undoLink('neutrals')}
+          </section>
+        )}
         <p className="disclaimer">
           Screen colors are approximations. Always check a real Behr sample in your room's light before buying.
         </p>
@@ -229,8 +357,9 @@ function ElementRow({ element: e, repicking, onRemove, onRemoveSwatch, onRepick,
   )
 }
 
-function PaletteCard({ palette, floorHex, applied, onApply, canUndo, onUndo, label, save }: {
+function PaletteCard({ palette, floorHex, applied, onApply, canUndo, onUndo, label, save, actions }: {
   palette: Palette
+  actions: ColorActions
   save: Props['save']
   floorHex?: string
   applied: boolean
@@ -244,11 +373,11 @@ function PaletteCard({ palette, floorHex, applied, onApply, canUndo, onUndo, lab
       <RoomSketch className="palette-sketch" walls={palette.walls.hex} trim={palette.trim.hex} ceiling={palette.ceiling.hex} door={palette.door.hex} floor={floorHex} />
       <div className="palette-head">
         <p className="palette-kind">{label ? `${label} · ${kindOf(palette)}` : kindOf(palette)}</p>
-        <h4 className="palette-title">{palette.walls.name}</h4>
+        <h4 className="palette-title">{actions.locks.walls?.code === palette.walls.code ? `With a ${palette.door.name} door` : palette.walls.name}</h4>
         <p className="palette-why">{palette.why}</p>
       </div>
       <dl className="palette-roles">
-        {ROLES.map(([k, name]) => <Role key={k} role={name} color={palette[k]} />)}
+        {ROLES.map(([k, name]) => <Role key={k} role={k} name={name} color={palette[k]} actions={actions} />)}
       </dl>
       <div className="palette-actions">
         {applied ? (
@@ -270,11 +399,62 @@ function PaletteCard({ palette, floorHex, applied, onApply, canUndo, onUndo, lab
 /** "Calm", "Complementary"…: what kind of palette it is. */
 export const kindOf = (p: Palette) => (p.mood ? moodById(p.mood).label : SCHEME_TITLES[p.scheme])
 
-function Role({ role, color }: { role: string; color: CatalogColor }) {
+const ROLE_NAMES: Record<PaletteRole, string> = { walls: 'Walls', trim: 'Trim', ceiling: 'Ceiling', door: 'Door, accent' }
+
+function Role({ role, name, color, actions }: { role: PaletteRole; name: string; color: CatalogColor; actions: ColorActions }) {
+  const locked = actions.locks[role]?.code === color.code
   return (
-    <div className="palette-role">
-      <dt>{role}</dt>
-      <dd><span className="role-chip" style={{ background: color.hex }} aria-hidden="true" /><span className="role-name">{color.name}</span> <span className="role-code">{color.code}</span></dd>
+    <div className={locked ? 'palette-role locked' : 'palette-role'}>
+      <dt>{name}</dt>
+      <dd>
+        <span className="role-chip" style={{ background: color.hex }} aria-hidden="true" />
+        <span className="role-text"><span className="role-name">{color.name}</span> <span className="role-code">{color.code}</span></span>
+        <FavButton color={color} actions={actions} />
+        <button type="button" className={locked ? 'role-btn on' : 'role-btn'} aria-pressed={locked}
+          aria-label={locked ? `Unlock ${color.name} for ${name.toLowerCase()}` : `Lock ${color.name} for ${name.toLowerCase()}`}
+          title={locked ? 'Locked: Surprise me keeps it' : 'Lock: keep this and try new colors with it'}
+          onClick={() => actions.onLock(role, color)}>
+          <IconLock open={!locked} width={20} height={20} />
+        </button>
+      </dd>
     </div>
   )
 }
+
+const ISSUE_TITLES = { dark: 'Very dark', vivid: 'Very bright', clash: 'Undertone clash on the' } as const
+
+function FavButton({ color, actions }: { color: CatalogColor; actions: ColorActions }) {
+  const fav = actions.favorites.has(color.code)
+  return (
+    <button type="button" className={fav ? 'role-btn on' : 'role-btn'} aria-pressed={fav}
+      aria-label={`${fav ? 'Remove' : 'Add'} ${color.name} ${fav ? 'from' : 'to'} favorites`} title={fav ? 'In your favorites' : 'Add to favorites'}
+      onClick={() => actions.onFavorite(color)}>
+      <IconStar filled={fav} width={20} height={20} />
+    </button>
+  )
+}
+
+function NeutralRow({ color, actions, uses, current, onUse }: {
+  color: CatalogColor
+  actions: ColorActions
+  uses: PaletteRole[]
+  current: RoleColors
+  onUse: (r: PaletteRole) => void
+}) {
+  return (
+    <li className="neutral">
+      <span className="role-chip" style={{ background: color.hex }} aria-hidden="true" />
+      <span className="role-text"><span className="role-name">{color.name}</span> <span className="role-code">{color.code} · LRV {color.lrv}</span></span>
+      <FavButton color={color} actions={actions} />
+      {uses.map((r) => {
+        const on = current[r]?.code === color.code
+        return (
+          <button key={r} type="button" className="btn neutral-use" disabled={on} aria-label={on ? `${color.name} is on the ${r}` : `Use ${color.name} on the ${r}`}
+            onClick={() => onUse(r)}>{on ? <><IconCheck width={14} height={14} /> {USE_NAMES[r]}</> : USE_NAMES[r]}</button>
+        )
+      })}
+    </li>
+  )
+}
+
+const USE_NAMES: Record<PaletteRole, string> = { walls: 'Walls', trim: 'Trim', ceiling: 'Ceiling', door: 'Door' }

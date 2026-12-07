@@ -76,10 +76,28 @@
 .palette-kind { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent-fg); }
 .palette-title { font-size: 1.05rem; font-weight: 600; }
 .palette-why { font-size: 0.875rem; color: var(--muted); }
-.palette-roles { grid-area: roles; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
-.palette-role { display: grid; gap: 1px; font-size: 0.85rem; min-width: 0; }
+.palette-roles { grid-area: roles; margin: 0; display: grid; gap: 0; }
+.palette-role { display: grid; grid-template-columns: 6.4em 1fr; align-items: center; gap: 8px; font-size: 0.875rem; min-width: 0; border-top: 1px solid var(--border); }
+.palette-role:first-child { border-top: 0; }
 .palette-role dt { color: var(--muted); font-size: 0.8rem; }
-.palette-role dd { margin: 0; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.palette-role dd { margin: 0; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.role-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; overflow: hidden; }
+.role-btn {
+  flex: none; width: var(--tap); height: var(--tap); margin: 0 -4px; display: grid; place-items: center;
+  border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; touch-action: manipulation;
+}
+.role-btn:hover { background: var(--surface); color: var(--text); }
+.role-btn.on { color: var(--accent); }
+.palette-role.locked dt { color: var(--accent); font-weight: 600; }
+
+/* Locked colours */
+.locked-box { display: grid; gap: 4px; padding: 8px 4px 4px 12px; border-radius: var(--radius); background: var(--accent-soft); }
+.locked-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; font-size: 0.875rem; }
+.locked-head > span { display: inline-flex; align-items: center; gap: 6px; }
+.locked-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.locked-list li { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; }
+.locked-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.locked-role { color: var(--muted); margin-right: 4px; }
 .role-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .role-chip { flex: none; width: 22px; height: 22px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15); }
 .role-code { color: var(--muted); font-size: 0.8rem; white-space: nowrap; }
@@ -130,3 +148,29 @@
 .closeup-link-row { display: flex; gap: 8px; }
 .closeup-link-row .input { flex: 1; min-width: 0; }
 .closeup-note { font-size: 0.8rem; color: var(--muted); }
+
+/* Check my colors */
+.current-colors { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.875rem; }
+.current-colors li { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.current-colors li.flagged .role-chip { box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15), 0 0 0 2px var(--surface), 0 0 0 4px #9a6a12; }
+.current-text { min-width: 0; }
+.check-ok { display: flex; align-items: center; gap: 6px; font-size: 0.9rem; color: var(--accent-fg); font-weight: 600; }
+.issues { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.issue { display: grid; gap: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, #9a6a12 50%, var(--border)); background: var(--surface-2); font-size: 0.875rem; }
+.issue-text { margin: 0; }
+.issue-swap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.issue-swap .btn { min-height: 40px; }
+.swap-pair { flex: none; display: inline-flex; align-items: center; gap: 2px; color: var(--muted); }
+.swap-undo { font-size: 0.875rem; color: var(--muted); }
+
+/* Whites and darks that go with it */
+.neutral-heading { font-size: 0.85rem; font-weight: 600; color: var(--muted); margin-top: 4px; }
+.neutrals { list-style: none; margin: 0; padding: 0; display: grid; }
+.neutral { display: flex; align-items: center; gap: 8px; font-size: 0.875rem; min-width: 0; border-top: 1px solid var(--border); padding: 2px 0; }
+.neutral:first-child { border-top: 0; }
+.neutral .role-chip { width: 28px; height: 28px; }
+.neutral-use { min-height: 40px; min-width: 5.8em; justify-content: center; padding-inline: 10px; display: inline-flex; align-items: center; gap: 4px; }
+@media (prefers-color-scheme: dark) {
+  .current-colors li.flagged .role-chip { box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15), 0 0 0 2px var(--surface), 0 0 0 4px #d7a548; }
+  .issue { border-color: color-mix(in srgb, #d7a548 50%, var(--border)); }
+}
