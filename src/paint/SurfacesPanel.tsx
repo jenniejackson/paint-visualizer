@@ -3,9 +3,10 @@
  * apply to every photo of the room; its area is marked per photo with the
  * brush, eraser and shape tools.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Surface } from '../projects/db'
-import type { Catalog } from '../catalog/catalog'
+import type { Catalog, CatalogColor } from '../catalog/catalog'
+import { stripFor } from '../catalog/strip'
 import { colorOf } from './surfaceColor'
 import { SHEENS, SHEEN_LABELS, type Sheen } from '../color/recolor'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
@@ -18,6 +19,8 @@ interface Props {
   hasArea: (id: string) => boolean
   onActivate: (id: string | null) => void
   onChooseColor: (s: Surface) => void
+  /** Switch the surface to another Behr colour straight away (lighter / darker steps). */
+  onSetColor: (s: Surface, c: CatalogColor) => void
   onUpdate: (id: string, patch: Partial<Pick<Surface, 'name' | 'sheen' | 'hidden'>>) => void
   onClearArea: (id: string) => void
   onDelete: (id: string) => void
@@ -72,7 +75,7 @@ export function SurfacesPanel(props: Props) {
   )
 }
 
-function SurfaceRow({ surface: s, active, painted, anyArea, catalog, onActivate, onChooseColor, onUpdate, onClearArea, onDelete }: Props & {
+function SurfaceRow({ surface: s, active, painted, anyArea, catalog, onActivate, onChooseColor, onSetColor, onUpdate, onClearArea, onDelete }: Props & {
   surface: Surface
   active: boolean
   painted: boolean
@@ -119,6 +122,7 @@ function SurfaceRow({ surface: s, active, painted, anyArea, catalog, onActivate,
               </select>
             </label>
           </div>
+          {color && catalog && <ShadeStrip catalog={catalog} color={color} onPick={(c) => onSetColor(s, c)} />}
           {renaming ? (
             <form className="rename" onSubmit={(e) => { e.preventDefault(); onUpdate(s.id, { name }); setRenaming(false) }}>
               <label htmlFor={`rename-${s.id}`} className="visually-hidden">Surface name</label>
@@ -150,4 +154,38 @@ function SurfaceRow({ surface: s, active, painted, anyArea, catalog, onActivate,
 
 function listText(items: string[]): string {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
+}
+
+/**
+ * Lighter and darker Behr paints of the same hue as the surface's colour, light
+ * to dark. One tap switches the surface, so it shows on the photo straight away.
+ */
+function ShadeStrip({ catalog, color, onPick }: { catalog: Catalog; color: CatalogColor; onPick: (c: CatalogColor) => void }) {
+  const strip = useMemo(() => stripFor(catalog, color), [catalog, color])
+  // Keep the strip steady while stepping through it: recompute only from the colour first shown.
+  const [anchor, setAnchor] = useState(color)
+  const steps = useMemo(() => (strip.includes(anchor) && strip.includes(color) ? stripFor(catalog, anchor) : strip), [catalog, anchor, color, strip])
+  useEffect(() => { if (!steps.includes(color)) setAnchor(color) }, [steps, color])
+  if (steps.length < 2) return null
+  const i = steps.indexOf(color)
+  return (
+    <div className="shade-strip">
+      <div className="shade-head">
+        <span>Lighter or darker</span>
+        <span className="shade-step-btns">
+          <button type="button" className="link-btn" disabled={i <= 0} onClick={() => onPick(steps[i - 1])}>Lighter</button>
+          <button type="button" className="link-btn" disabled={i < 0 || i >= steps.length - 1} onClick={() => onPick(steps[i + 1])}>Darker</button>
+        </span>
+      </div>
+      <ol className="shade-steps" aria-label={`Lighter and darker versions of ${color.name}`}>
+        {steps.map((c) => (
+          <li key={c.code}>
+            <button type="button" className={c === color ? 'shade current' : 'shade'} style={{ background: c.hex }}
+              aria-current={c === color ? 'true' : undefined} aria-label={`${c.name}, ${c.code}, LRV ${c.lrv}`} title={`${c.name} (${c.code})`}
+              onClick={() => c !== color && onPick(c)} />
+          </li>
+        ))}
+      </ol>
+    </div>
+  )
 }
